@@ -1,4 +1,4 @@
-﻿Original-Logo fehlt: 	Original icon missing: 
+Original-Logo fehlt: 	Original icon missing: 
 Lokales Datenverzeichnis fehlt.	The local data folder is missing.
 Verbindungskonfiguration ist zu groß.	The connection settings file is too large.
 Gespeicherte Verbindungen sind für dieses Windows-Konto nicht lesbar. Einstellungen erneut hinterlegen.	Saved connections cannot be read by this Windows account. Enter the connection details again.
@@ -735,7 +735,7 @@ Liste aktualisieren	Refresh list
 Laufende Fenster werden gelesen …	Checking open windows…
 Nur Zuordnungen · es wird kein Programm gestartet	Select a program to add it to your game list
 \nAls Spiel hinzufügen	\nAdd as a game
-Keine weiteren Vorschläge. Starte dein Spiel und aktualisiere die Liste, oder wähle seine .exe manuell. Steam-Spiele werden bereits automatisch erkannt.	No other programs to suggest. Open your game and refresh, or select its .exe. Steam games are detected automatically.
+Keine weiteren Vorschläge. Starte dein Spiel und aktualisiere die Liste oder wähle seine Spiel-EXE manuell.	No more suggestions. Start your game and refresh the list, or select its executable.
 Messung startet …	Starting measurement…
 FPS-Helfer fehlt oder wurde verändert. Iris vollständig neu entpacken.	The FPS helper is missing or has changed. Extract the full Iris package again.
 FPS-Helfer wurde beendet. Bei fehlenden Messrechten Windows-Freigabe verwenden.	The FPS helper stopped. If Windows has blocked measurement, use Grant Windows permission.
@@ -766,10 +766,10 @@ FPS bei erkanntem Vollbildspiel anzeigen	Show FPS for a recognized fullscreen ga
 Messung	Measurement
 Windows um Messrechte für den getrennten FPS-Helfer bitten	Ask Windows to grant measurement access to the separate FPS helper
 Spiele verwalten	Manage games
-Steam-Spiele werden automatisch erkannt. Andere Spiele über ihre .exe hinzufügen. Ohne aktuelle Messwerte bleibt die Anzeige aus.	Steam games are detected automatically. Add other games by selecting their .exe. FPS appears when current measurements are available.
+Iris erkennt Spiele von Steam, RecompLauncher, Epic Games und unterstützte Einzelinstallationen automatisch. FPS erscheinen bei aktuellen Messwerten.	Iris automatically detects Steam, RecompLauncher, Epic Games, and supported standalone games. FPS appears when current measurements are available.
 Randloses Vollbild wird unterstützt. Echtes exklusives Vollbild kann die Notch verdecken.	Borderless fullscreen is supported. Exclusive fullscreen can cover the notch.
 Gaming · Spiele	Gaming · Games
-Steam-Spiele werden automatisch erkannt. Wähle weitere laufende Spiele als Vorschlag oder füge ihre .exe manuell hinzu. Die Auswahl startet nichts.	Iris detects Steam games automatically. Add other games from the list of running programs or select their .exe.
+Fehlt ein Spiel in der automatischen Erkennung, wähle es aus den laufenden Programmen oder füge seine Spiel-EXE hinzu.	If a game is not detected, pick it from running programs or add its game executable.
 Spieldatei manuell auswählen …	Select game file…
 Programmdatei (.exe) auswählen	Select a program file (.exe)
 Deine zusätzlichen Spiele · anklicken zum Entfernen	Added games · select to remove
@@ -1035,3 +1035,47 @@ Update wird geprüft …	Verifying the update…
 Das Update konnte nicht vorbereitet werden.	Could not prepare the update.
 Zeitüberschreitung. Versuche es erneut.	The request timed out. Try again.
 Iris konnte das Update nicht installieren. 	Iris could not install the update. 
+Suche	Search
+Dateien und Bildmotive suchen	Search files and image content
+Suche leeren	Clear search
+Suchordner verwalten	Manage search folders
+Suchindex konnte nicht geladen werden	Could not load the search index
+Bildsuche nicht verfügbar · Dateisuche bleibt aktiv	Image search unavailable · filename search is still available
+Wähle zuerst deine Suchordner	Choose your search folders to get started
+Dateien werden erfasst …	Indexing files…
+Noch keine Dateien im Suchindex	No files indexed yet
+Keine Treffer im bisherigen Index	No matches in the current index
+ Treffer · ↑ ↓ auswählen · Enter öffnen	 results · ↑ ↓ select · Enter open
+ Dateien · 	 files · 
+ Bilder analysiert	 images analyzed
+Suchindex wird vorbereitet …	Preparing the search index…
+Erfassung läuft · Bildanalyse wartet bei Spielen oder aktiver Nutzung	Indexing · image analysis waits while you use your PC or play a detected game
+ nicht zugängliche oder ausgelassene Einträge	 inaccessible or skipped entries
+Grenze von 100.000 Dateien erreicht · wähle kleinere Ordner	100,000-file limit reached · choose smaller folders
+Einige Inhalte konnten nicht analysiert werden. Du kannst die Erfassung erneut starten.	Some content could not be analyzed. You can run indexing again.
+Im Ordner anzeigen	Show in folder
+Datei nicht mehr verfügbar	This file is no longer available
+Datei konnte nicht geöffnet werden	Could not open this file
+Suchordner	Search folders
+Iris durchsucht nur ausgewählte Ordner. Deine Dateien und Bildinhalte bleiben auf diesem PC.	Iris searches only the folders you choose. Your files and image content stay on this PC.
+Suchordner entfernen	Remove search folder
+Ordner hinzufügen	Add folder
+Bildinhalte	Image content
+Lokale Bildsuche	Local image search
+Findet ähnliche Motive unabhängig vom Dateinamen	Find similar image content regardless of the filename
+Einmaliger Modell-Download: ca. 608 MB. Analyse nur bei Inaktivität und ohne erkanntes Spiel. Englische Suchbegriffe sind meist zuverlässiger; Treffer sind Ähnlichkeiten, keine garantierte Erkennung.	One-time model download: about 608 MB. Images are analyzed while you are inactive and no game is detected. English queries usually work best; results show similarities, not guaranteed recognition.
+Modelldownload abbrechen	Cancel model download
+Suchmodell prüfen	Verify search model
+Suchmodell herunterladen	Download search model
+Suchindex	Search index
+Dateien neu erfassen	Reindex files
+Ordner für die Iris-Suche auswählen	Choose a folder for Iris search
+Suchindex konnte nicht aktualisiert werden	Could not update the search index
+Suchmodell wird geladen: 	Downloading search model: 
+Modelldownload fehlgeschlagen · erneut versuchen	Model download failed · try again
+Bildmotive werden gesucht …	Searching image content…
+Suchbereich	Search scope
+Alle lokalen Laufwerke	All local drives
+Iris erfasst verfügbare Festplatten und angeschlossene USB-Laufwerke automatisch. Du musst keine Ordner auswählen.	Iris automatically indexes available local disks and connected USB drives. No folder selection is needed.
+Aktuell erfasst	Currently indexed
+Laufwerke werden automatisch erfasst …	Automatically detecting drives…

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -17,7 +17,7 @@ namespace Iris {
         public static bool Suggestible(string path){
             if(string.IsNullOrWhiteSpace(path)||!System.IO.Path.IsPathRooted(path)||!string.Equals(System.IO.Path.GetExtension(path),".exe",StringComparison.OrdinalIgnoreCase))return false;
             string[] names={"iris","iris.fpshost","presentmon","chrome","msedge","firefox","explorer","dwm","steam","steamwebhelper","gameoverlayui","discord","vlc","mpv","medal","obs64","applicationframehost","searchhost","shellexperiencehost","startmenuexperiencehost","systemsettings","runtimebroker","textinputhost"};
-            if(names.Contains(System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant()))return false;string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\')+"\\";return !path.StartsWith(windows,StringComparison.OrdinalIgnoreCase);
+            if(names.Contains(System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant())||InstalledGameCatalog.IsUtility(path))return false;string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\')+"\\";return !path.StartsWith(windows,StringComparison.OrdinalIgnoreCase);
         }
         public static RunningGameCandidate[] Snapshot(){
             var ids=new HashSet<int>();int self=Process.GetCurrentProcess().Id;EnumWindows(delegate(IntPtr hwnd,IntPtr state){uint pid;if(IsWindowVisible(hwnd)&&GetWindow(hwnd,4)==IntPtr.Zero){GetWindowThreadProcessId(hwnd,out pid);if(pid>0&&pid!=self)ids.Add((int)pid);}return true;},IntPtr.Zero);
@@ -35,7 +35,7 @@ namespace Iris {
     }
     public sealed partial class NotchWindow {
         RunningGameCandidate[] runningGameSuggestions=new RunningGameCandidate[0];bool suggestionsLoading;int suggestionRevision;
-        bool AddGamePath(string path){path=System.IO.Path.GetFullPath(path);if(!string.Equals(System.IO.Path.GetExtension(path),".exe",StringComparison.OrdinalIgnoreCase)||prefs.GamingGames.Any(p=>string.Equals(p,path,StringComparison.OrdinalIgnoreCase))||prefs.GamingGames.Count>=80)return false;prefs.GamingGames.Add(path);gamingResolvedAt=DateTime.MinValue;Save();return true;}
+        bool AddGamePath(string path){path=System.IO.Path.GetFullPath(path);if(!string.Equals(System.IO.Path.GetExtension(path),".exe",StringComparison.OrdinalIgnoreCase)||prefs.GamingGames.Any(p=>string.Equals(p,path,StringComparison.OrdinalIgnoreCase))||prefs.GamingGames.Count>=80)return false;prefs.GamingGames.Add(path);gamingGeneration++;gamingResolvedAt=DateTime.MinValue;Save();return true;}
         void RefreshGameSuggestions(){
             if(uiTesting){suggestionsLoading=false;RenderGamingGames();return;}int revision=++suggestionRevision;var window=addonWindow;suggestionsLoading=true;RenderGamingGames();
             Task.Factory.StartNew<RunningGameCandidate[]>(GameProcessDiscovery.Snapshot).ContinueWith(task=>Dispatcher.BeginInvoke(new Action(delegate{if(shuttingDown||revision!=suggestionRevision||addonWindow!=window||window==null||!window.IsVisible)return;suggestionsLoading=false;runningGameSuggestions=task.IsFaulted?new RunningGameCandidate[0]:task.Result;RenderGamingGames();})));
@@ -44,7 +44,7 @@ namespace Iris {
             panel.Children.Add(AddonNote(L.T("Laufende Programme · Vorschläge für weitere Spiele")));panel.Children.Add(AddonChoice(L.T("Liste aktualisieren"),suggestionsLoading?L.T("Laufende Fenster werden gelesen …"):L.T("Nur Zuordnungen · es wird kein Programm gestartet"),RefreshGameSuggestions));
             var choices=runningGameSuggestions.Where(s=>!GameCatalog.IsGame(s.Path,prefs.GamingGames)).ToArray();
             foreach(var candidate in choices){string path=candidate.Path;panel.Children.Add(AddonChoice(candidate.Name,path+L.T("\nAls Spiel hinzufügen"),delegate{AddGamePath(path);RenderGamingGames();}));}
-            if(!suggestionsLoading&&choices.Length==0)panel.Children.Add(AddonNote(L.T("Keine weiteren Vorschläge. Starte dein Spiel und aktualisiere die Liste, oder wähle seine .exe manuell. Steam-Spiele werden bereits automatisch erkannt.")));
+            if(!suggestionsLoading&&choices.Length==0)panel.Children.Add(AddonNote(L.T("Keine weiteren Vorschläge. Starte dein Spiel und aktualisiere die Liste oder wähle seine Spiel-EXE manuell.")));
         }
     }
 }

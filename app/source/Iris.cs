@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -30,6 +30,8 @@ namespace Iris {
         public string Language="de";
         public int NotchSize=0;
         public bool MinimalNotch=false;
+        public List<string> SearchFolders=new List<string>();
+        public bool SearchImages=false;
         public bool MinimizeMaximized=false;
         public bool CursorAvoidance=false;
         public bool BatteryEnabled=false;
@@ -108,9 +110,10 @@ namespace Iris {
         protected override void OnRender(DrawingContext dc){
             dc.PushTransform(new ScaleTransform(ActualWidth/24,ActualHeight/24));var pen=new Pen(color,1.7){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
             if(kind=="left"||kind=="right"){pen.Thickness=2.2;double a=kind=="left"?14:10,b=kind=="left"?9:15;dc.DrawLine(pen,new Point(a,5),new Point(b,12));dc.DrawLine(pen,new Point(b,12),new Point(a,19));}
-            else if(kind=="timer"){dc.DrawEllipse(null,pen,new Point(12,13.6),8.2,8.2);dc.DrawLine(pen,new Point(12,13.6),new Point(12,8.2));dc.DrawLine(pen,new Point(12,5.4),new Point(12,2));dc.DrawLine(pen,new Point(8.3,1.8),new Point(15.7,1.8));dc.DrawLine(pen,new Point(18.5,6.8),new Point(21,4.3));}
+            else if(kind=="search"){dc.DrawEllipse(null,pen,new Point(10,10),6.7,6.7);dc.DrawLine(pen,new Point(15,15),new Point(21,21));} else if(kind=="timer"){dc.DrawEllipse(null,pen,new Point(12,13.6),8.2,8.2);dc.DrawLine(pen,new Point(12,13.6),new Point(12,8.2));dc.DrawLine(pen,new Point(12,5.4),new Point(12,2));dc.DrawLine(pen,new Point(8.3,1.8),new Point(15.7,1.8));dc.DrawLine(pen,new Point(18.5,6.8),new Point(21,4.3));}
             else if(kind=="music"){dc.DrawGeometry(null,pen,Geometry.Parse("M 9,17 L 9,5 L 20,2.5 L 20,14.5 M 9,8 L 20,5.5"));dc.DrawEllipse(color,null,new Point(6,18),3,2.3);dc.DrawEllipse(color,null,new Point(17,15.5),3,2.3);}
             else if(kind=="shelf"){dc.DrawGeometry(null,pen,Geometry.Parse("M 4,9 L 6.5,3 L 17.5,3 L 20,9 L 20,20 L 4,20 Z M 4,10 L 8,10 L 9.5,13 L 14.5,13 L 16,10 L 20,10"));}
+            else if(kind=="folder"){dc.DrawGeometry(null,pen,Geometry.Parse("M 3,19 L 3,5 Q 3,3 5,3 L 10,3 L 13,6 L 20,6 Q 22,6 22,8 L 22,19 Q 22,21 20,21 L 5,21 Q 3,21 3,19 Z M 3,9 L 22,9"));}
             else if(kind=="mixer"){dc.DrawGeometry(null,pen,Geometry.Parse("M 5,3 L 5,7 M 5,13 L 5,21 M 12,3 L 12,13 M 12,19 L 12,21 M 19,3 L 19,6 M 19,12 L 19,21"));dc.DrawRoundedRectangle(null,pen,new Rect(2,7,6,5),1.5,1.5);dc.DrawRoundedRectangle(null,pen,new Rect(9,13,6,5),1.5,1.5);dc.DrawRoundedRectangle(null,pen,new Rect(16,6,6,5),1.5,1.5);}
             else if(kind=="addons"){for(int row=0;row<2;row++)for(int col=0;col<2;col++)dc.DrawRoundedRectangle(null,pen,new Rect(3+col*10,3+row*10,7,7),2,2);}
             else if(kind=="brand"){dc.DrawEllipse(null,new Pen(color,2.6),new Point(12,12),9,9);dc.DrawGeometry(color,null,Geometry.Parse("M 13,5.5 L 8.5,12.5 L 12,12.5 L 11,18.5 L 16,10.5 L 12.5,10.5 Z"));}
@@ -150,7 +153,7 @@ namespace Iris {
         static Mutex instance;
         internal static bool ReopenSettingsAfterRestart;
         [STAThread] public static void Main(string[] args) {
-            if(args.Length>0&&args[0]=="--apply-portable-update"){IrisUpdate.RunPortable(args);return;}
+            if(args.Contains("--search-headless-qa")){if(!args.Contains("--qa"))return;SearchQa.Run();return;} if(args.Length>0&&args[0]=="--apply-portable-update"){IrisUpdate.RunPortable(args);return;}
             if (args.Length > 0 && args[0] == "--self-test") { SelfTest(args.Length>1?args[1]:"self-test.txt"); return; }
             if(args.Contains("--stability-observer-soak")){StabilityQa.Soak();return;}if(args.Contains("--stability-core-test")){StabilityQa.Core();return;}if(args.Contains("--native-download-test")){NativeDownloadQa.Run(false);return;}if(args.Contains("--native-download-probe")){NativeDownloadQa.Run(true);return;}if(args.Contains("--navigation-core-test")){NavigationQa.Core(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}if(args.Contains("--discord-icon-probe")){NavigationQa.IconProbe(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}if(args.Contains("--discord-core-test")){DiscordQa.Core(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}if(args.Contains("--steam-library-probe")){SteamPickerQa.Probe(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}if(args.Contains("--steam-library-core-test")){SteamPickerQa.Core(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}if(args.Contains("--steam-download-probe")){SteamDownloadQa.Probe(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}if(args.Contains("--phase4-core-test")){AddonPhase4Qa.Run(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}
             if(args.Contains("--addon-core-test")){AddonCoreQa.Run(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data-qa"));return;}
@@ -198,6 +201,7 @@ namespace Iris {
                 var executable = typeof(App).Assembly.Location;
                 Require(WindowsStartup.CommandFor(executable)=="\""+executable+"\"", "Quoted startup command");
                 log.Add("PASS: Explicit startup command quotes the executable path.");
+                NotchWindow.VerifyAutomaticGameCatalog(log);
                 log.Add("ALL CHECKS PASSED");
             } catch (Exception e) { log.Add("FAILED: "+e); Environment.ExitCode=1; }
             File.WriteAllLines(path,log);
@@ -290,6 +294,7 @@ namespace Iris {
         bool qaPointerOutside;
         DateTime lastCloseStartedUtc;
         bool uiTesting = Environment.GetCommandLineArgs().Contains("--qa");
+        bool headlessTesting = Environment.GetCommandLineArgs().Contains("--search-headless-qa");
         readonly string dataFolder = DataLocation.Resolve(AppDomain.CurrentDomain.BaseDirectory,Environment.GetCommandLineArgs().Contains("--qa"));string settingsStorageNote="";bool settingsReadOnly;int dataSelectionGeneration;
         string page, mediaTitle="", mediaArtist="";
         double mediaDuration, mediaPosition;
@@ -307,12 +312,12 @@ namespace Iris {
             var path=System.IO.Path.Combine(data,"settings.json");firstLaunchDesign=!File.Exists(path)&&!File.Exists(path+".bak");
             prefs=PreferencesStore.Read(path,out settingsStorageNote,out settingsReadOnly);if(firstLaunchDesign)prefs.Monitor=Math.Max(0,Array.FindIndex(Forms.Screen.AllScreens,s=>s.Primary));
             if(prefs==null)prefs=new Preferences();L.Set(prefs.Language);settingsStorageNote=L.T(settingsStorageNote);gamingState=L.T("FPS-Messung aus"); if(prefs.Files==null)prefs.Files=new List<string>();
-            if(prefs.GamingGames==null)prefs.GamingGames=new List<string>();prefs.GamingGames=prefs.GamingGames.Where(v=>!string.IsNullOrWhiteSpace(v)).Take(80).ToList();
+            prefs.SearchFolders=FileSearchIndex.NormalizeRoots(prefs.SearchFolders).ToList();if(prefs.GamingGames==null)prefs.GamingGames=new List<string>();prefs.GamingGames=prefs.GamingGames.Where(v=>!string.IsNullOrWhiteSpace(v)).Take(80).ToList();
             MigrateDesign(prefs);prefs.NotchSize=ValidNotchSize(prefs.NotchSize);
             prefs.Minutes=Math.Max(0,Math.Min(999,prefs.Minutes)); prefs.Seconds=Math.Max(0,Math.Min(59,prefs.Seconds));
             countdown=new Countdown(Math.Max(0,prefs.Remaining));
             if(prefs.TimerRunning) { countdown.Ends=prefs.TimerEndUtc; countdown.Running=true; timerFinished=countdown.Update(DateTime.UtcNow); }
-            page = prefs.Page; if(page!="Musik" && page!="Ablage" && page!="Mixer" && page!="Add-ons")page="Timer";
+            page = prefs.Page; if(page!="Musik" && page!="Ablage" && page!="Mixer" && page!="Add-ons" && page!="Suche")page="Timer";
             if(page=="Musik"&&!prefs.Music || page=="Ablage"&&!prefs.Shelf)page="Timer";
             LoadAddons();InstallStyles(); SetupAppMotion();Build(); SetupPlayerAnimations();SetupShelfFeedback();SetupAudio();SetupAppearance();SetupGaming();SetupCursorAvoidance();SetupDesign();SetupDownloads();Place();
             SourceInitialized += delegate {
@@ -322,7 +327,7 @@ namespace Iris {
                 SetupMonitors();
             };
             Loaded += delegate {
-                SetupTray(); SetupMedia();RefreshAddonTiles();
+                SetupTray(); SetupMedia();RefreshAddonTiles();SetupFileSearch();
                 if(!preview&&!uiTesting)MaintainNotchWindowOrder();
                 if(preview) { Open(); }
                 else mascotTimer.Start();
@@ -350,12 +355,12 @@ namespace Iris {
             DragEnter += HandleFileDrag;DragOver += HandleFileDrag;DragLeave += LeaveFileDrag;
             Drop += OnDrop;
             collapse=new DispatcherTimer(DispatcherPriority.Input) { Interval=TimeSpan.FromMilliseconds(60) };
-            collapse.Tick+=delegate { collapse.Stop(); if(!PointerInsideNotch() && !keepOpen && !quickExpanded && !modalOpen && !timerFinished&&!addonTileDragging&&!PlayerDragging())CloseNotch(false); };
+            collapse.Tick+=delegate { collapse.Stop(); if(!PointerInsideNotch() && !keepOpen && !quickExpanded && !modalOpen && !timerFinished&&!addonTileDragging&&!PlayerDragging()&&!SearchEditing())CloseNotch(false); };
             hoverWatch=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(25) };
             hoverWatch.Tick+=delegate {
                 PollQuickBarHover();
                 if(PointerInsideNotch()||quickExpanded)collapse.Stop();
-                else if(!collapse.IsEnabled&&!keepOpen&&!modalOpen&&!timerFinished&&!PlayerDragging())collapse.Start();
+                else if(!collapse.IsEnabled&&!keepOpen&&!modalOpen&&!timerFinished&&!PlayerDragging()&&!SearchEditing())collapse.Start();
             };
             tick=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(250)};
             tick.Tick+=OnTick; tick.Start();
@@ -413,7 +418,7 @@ namespace Iris {
                 tabEdgeMask.GradientStops.Add(tabLeftFade[i]);tabEdgeMask.GradientStops.Add(tabRightFade[i]);
             }
             tabEdgeMask.GradientStops.Add(new GradientStop(Colors.Transparent,1));pageHost.OpacityMask=tabEdgeMask;
-            timerPage=BuildTimer();musicPage=BuildMusic();shelfPage=BuildShelf();mixerPage=BuildMixer();addonPage=BuildAddons();
+            timerPage=BuildTimer();musicPage=BuildMusic();shelfPage=BuildShelf();mixerPage=BuildMixer();addonPage=BuildAddons();searchPage=BuildSearch();
             var header=new Grid {Height=28,VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};headerChrome=header;Panel.SetZIndex(header,5);grid.Children.Add(header);
             pageLabel=Text("Timer",17,ink);pageLabel.FontWeight=FontWeights.SemiBold;pageLabel.HorizontalAlignment=HorizontalAlignment.Left;pageLabel.RenderTransform=pageLabelShift;header.Children.Add(pageLabel);
             var headerClock=new Grid {Width=256,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(133,0,0,0),Background=materialContentMask};header.Children.Add(headerClock);
@@ -629,10 +634,10 @@ namespace Iris {
             int active=LyricsService.ActiveLine(lyricsData.Lines,position);if(active==lyricIndex)return;lyricIndex=active;
             AnimateLyricRows(active);
         }
-        double ExpandedDepth(){return OpenDepth+(quickExpanded?36:0);}
+        double ExpandedDepth(){return OpenDepth+searchGrowthTarget+(quickExpanded?36:0);}
         void LayoutExpanded(){
             bool revealed=quickExpanded||quickReveal>.002;
-            expanded.Height=184;navigationRow.Height=new GridLength(62);navigation.Height=revealed?64:14;navigation.Width=revealed?Math.Max(150,nav.Width+30):72;
+            PaintSearchSize();navigationRow.Height=new GridLength(62);navigation.Height=revealed?64:14;navigation.Width=revealed?Math.Max(150,nav.Width+30):72;
             navigation.Margin=new Thickness(0,revealed?0:17,0,0);pageDots.Margin=new Thickness(0,revealed?23:6,0,0);
             double x=(SceneWidth-438)/2-(lyricsVisible?172:0),current=Canvas.GetLeft(expanded);
             if(IsLoaded&&isOpen&&MotionEnabled()&&Math.Abs(current-x)>.1)expanded.BeginAnimation(Canvas.LeftProperty,new DoubleAnimation(current,x,TimeSpan.FromMilliseconds(360)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
@@ -655,7 +660,7 @@ namespace Iris {
         void UpdateQuickBarHover(Point pointer,long timestamp){
             if(!isOpen||!IsVisible||modalOpen||fileDragActive||addonTileDragging||PlayerDragging())return;
             // The mouse geometry stays fixed while the visual bar scales and moves.
-            bool barVisible=quickExpanded||quickReveal>.12;
+            pointer=new Point(pointer.X,pointer.Y-searchGrowth);bool barVisible=quickExpanded||quickReveal>.12;
             double distance=Math.Abs(pointer.X-expanded.Width/2);
             if(distance<=(barVisible?nav.Width/2+24:58)&&pointer.Y>=(barVisible?135:142)&&pointer.Y<=(barVisible?191:157)){
                 quickBarExit=null;
@@ -705,10 +710,10 @@ namespace Iris {
         void SwitchPage(string target,bool animate) { SwitchPage(target,animate,0); }
         void SwitchPage(string target,bool animate,int direction) {
             if(pageHost==null)return;var pages=Pages();if(!pages.Contains(target))target="Timer";
-            if(target!="Add-ons")CancelAddonTileDrag();string previous=page;bool rebuilt=!builtStripPages.SequenceEqual(pages);
+            if(target!="Add-ons")CancelAddonTileDrag();if(target!="Suche"){CancelSearchQuery();searchResultsMotion.Snap();uiMotion.Cancel(searchResultsMotion);if(searchInput.IsKeyboardFocusWithin){Keyboard.ClearFocus();editorFocused=false;}}string previous=page;bool rebuilt=!builtStripPages.SequenceEqual(pages);
             if(rebuilt){
                 pageStrip.Children.Clear();tabMotions.Clear();
-                foreach(var name in pages){var view=name=="Musik"?musicPage:name=="Ablage"?shelfPage:name=="Mixer"?mixerPage:name=="Add-ons"?addonPage:timerPage;var motion=new TabMotion {View=view,Name=name};view.RenderTransform=motion.Shift;Canvas.SetLeft(view,0);pageStrip.Children.Add(view);tabMotions.Add(motion);}
+                foreach(var name in pages){var view=name=="Musik"?musicPage:name=="Ablage"?shelfPage:name=="Mixer"?mixerPage:name=="Add-ons"?addonPage:name=="Suche"?searchPage:timerPage;var motion=new TabMotion {View=view,Name=name};view.RenderTransform=motion.Shift;Canvas.SetLeft(view,0);pageStrip.Children.Add(view);tabMotions.Add(motion);}
                 builtStripPages=pages.ToList();
             }
             page=target;prefs.Page=page;pageLabel.Text=L.T(target);pageLabel.Visibility=target=="Musik"?Visibility.Collapsed:Visibility.Visible;
@@ -730,7 +735,7 @@ namespace Iris {
                 }
                 UpdateTabFade();StartMorph();
             }
-            RefreshNav();SyncTimerProgress();Save();
+            RefreshSearchSize();RefreshNav();SyncTimerProgress();Save();
         }
         void SettleTabs(){
             foreach(var motion in tabMotions){bool selected=motion.Name==page;motion.X=motion.TargetX=0;motion.Velocity=0;motion.BlurRadius=motion.BlurVelocity=0;motion.Alpha=motion.FromAlpha=motion.TargetAlpha=selected?1:0;motion.View.IsHitTestVisible=selected;PaintTab(motion);}
@@ -769,14 +774,14 @@ namespace Iris {
         bool TabsSettled(){return tabMotions.All(m=>Math.Abs(m.Alpha-m.TargetAlpha)<.0001&&(m.TargetAlpha==0||(Math.Abs(m.X-m.TargetX)<.05&&Math.Abs(m.Velocity)<.3)));}
         bool SelectedTabReady(){var selected=tabMotions.FirstOrDefault(m=>m.Name==page);return selected!=null&&selected.Alpha>.999&&Math.Abs(selected.X)<1;}
 
-        List<string> Pages() {var p=new List<string>();if(prefs.Music)p.Add("Musik");p.Add("Timer");if(prefs.Shelf)p.Add("Ablage");p.Add("Mixer");p.Add("Add-ons");return p;}
+        List<string> Pages() {var p=new List<string>();if(prefs.Music)p.Add("Musik");p.Add("Timer");if(prefs.Shelf)p.Add("Ablage");p.Add("Mixer");p.Add("Add-ons");p.Add("Suche");return p;}
         void Cycle(int direction) {var p=Pages();int i=p.IndexOf(page);SwitchPage(p[(i+direction+p.Count)%p.Count],true,direction);}
         void RefreshNav() {
             if(nav==null)return;var pages=Pages();
             nav.Width=(pages.Count+2)*34;navBackdrop.Width=nav.Width;
             if(!builtNavPages.SequenceEqual(pages)){
                 nav.Children.Clear();navLabels.Clear();
-                foreach(var p in pages) {var target=p;var label=new DesignSymbol(p=="Musik"?"music":p=="Timer"?"timer":p=="Mixer"?"mixer":p=="Add-ons"?"addons":"shelf",muted){Width=18,Height=18};navLabels[p]=label;var b=Btn(label,delegate{SwitchPage(target,true);});b.Width=32;b.Padding=new Thickness(0);b.Margin=new Thickness(1,0,1,0);b.Height=28;b.Background=Brushes.Transparent;b.ToolTip=L.T(p);nav.Children.Add(b);}
+                foreach(var p in pages) {var target=p;var label=new DesignSymbol(p=="Musik"?"music":p=="Timer"?"timer":p=="Mixer"?"mixer":p=="Add-ons"?"addons":p=="Suche"?"search":"shelf",muted){Width=18,Height=18};navLabels[p]=label;var b=Btn(label,delegate{if(target=="Suche")OpenSearch();else SwitchPage(target,true);});b.Width=32;b.Padding=new Thickness(0);b.Margin=new Thickness(1,0,1,0);b.Height=28;b.Background=Brushes.Transparent;b.ToolTip=L.T(p);nav.Children.Add(b);}
                 if(keepOpenButton==null){
                     keepOpenButton=Icon("\uE718",L.T("Notch offen halten"),delegate{SetKeepOpen(!keepOpen);});
                     keepOpenButton.Height=28;keepOpenButton.Margin=new Thickness(1,0,1,0);
@@ -812,7 +817,7 @@ namespace Iris {
             if(value)collapse.Stop();
         }
         void Open() {
-            CancelCursorAvoidance();if(isOpen)return;isOpen=true;mascotTimer.Stop();ShowEyes(false);if(volumeHud!=null){volumeHud.Show(false);volumeHud.Visibility=Visibility.Collapsed;hudDismiss.Stop();}
+            CancelCursorAvoidance();if(isOpen)return;isOpen=true;if(page=="Suche")SearchTextChanged();mascotTimer.Stop();ShowEyes(false);if(volumeHud!=null){volumeHud.Show(false);volumeHud.Visibility=Visibility.Collapsed;hudDismiss.Stop();}
             if(!uiTesting)hoverWatch.Start();
             expanded.Visibility=Visibility.Visible;expanded.IsHitTestVisible=true;compact.IsHitTestVisible=false;
             LayoutExpanded();if(lyricsVisible){lyricsPanel.Visibility=Visibility.Visible;}
@@ -826,8 +831,8 @@ namespace Iris {
         void CloseNotch(bool force) {
             if(!isOpen || (!force&&(keepOpen||timerFinished||(preview&&!uiTesting))))return;
             if(keepOpen){keepOpen=false;PaintKeepOpen();}
-            isOpen=false;
-            lastCloseStartedUtc=DateTime.UtcNow;collapse.Stop();hoverWatch.Stop();
+            isOpen=false;RefreshSearchSize();
+            lastCloseStartedUtc=DateTime.UtcNow;CancelSearchQuery();searchResultsMotion.Snap();uiMotion.Cancel(searchResultsMotion);collapse.Stop();hoverWatch.Stop();
             if(editorFocused&&!modalOpen){Keyboard.ClearFocus();editorFocused=false;}
             expanded.IsHitTestVisible=false;compact.IsHitTestVisible=true;
             volumeOpen=false;
@@ -843,7 +848,7 @@ namespace Iris {
         }
         void AnimateSurface(double width,double height,bool spring) {
             targetSpan=width;targetDepth=height;SyncTimerProgress();
-            if(!MotionEnabled()) {StopMorph();surface.Span=width;surface.Depth=height;SettleTabs();navSlide.X=targetNav;quickReveal=quickExpanded?1:0;PaintQuickBar();UpdateContentClip();return;}
+            if(!MotionEnabled()) {StopMorph();SnapSearchSize();surface.Span=width;surface.Depth=height;SettleTabs();navSlide.X=targetNav;quickReveal=quickExpanded?1:0;PaintQuickBar();UpdateContentClip();return;}
             StartMorph();
         }
         void StartMorph(){if(!morphing){morphing=true;morphClock.Restart();CompositionTarget.Rendering+=MorphFrame;}}
@@ -856,8 +861,8 @@ namespace Iris {
             double navX=navSlide.X;IntegrateSpring(ref navX,ref navVelocity,targetNav,dt,1.0,.30);navSlide.X=navX;
             AdvanceTabs(dt,tabClock.Elapsed.TotalSeconds);
             IntegrateSpring(ref quickReveal,ref quickVelocity,quickExpanded?1:0,dt,.72,.36);PaintQuickBar();
-            surface.Span=span;surface.Depth=depth;UpdateContentClip();
-            if(Math.Abs(span-targetSpan)<.05&&Math.Abs(depth-targetDepth)<.05&&Math.Abs(spanVelocity)<.3&&Math.Abs(depthVelocity)<.3&&Math.Abs(navX-targetNav)<.05&&Math.Abs(navVelocity)<.3&&TabsSettled()&&Math.Abs(quickReveal-(quickExpanded?1:0))<.002&&Math.Abs(quickVelocity)<.02){surface.Span=targetSpan;surface.Depth=targetDepth;navSlide.X=targetNav;SettleTabs();quickReveal=quickExpanded?1:0;PaintQuickBar();StopMorph();UpdateContentClip();}
+            AdvanceSearchSize(dt);surface.Span=span;surface.Depth=depth;UpdateContentClip();
+            if(Math.Abs(span-targetSpan)<.05&&Math.Abs(depth-targetDepth)<.05&&Math.Abs(spanVelocity)<.3&&Math.Abs(depthVelocity)<.3&&Math.Abs(navX-targetNav)<.05&&Math.Abs(navVelocity)<.3&&TabsSettled()&&Math.Abs(quickReveal-(quickExpanded?1:0))<.002&&Math.Abs(quickVelocity)<.02&&SearchSizeSettled()){SnapSearchSize();surface.Span=targetSpan;surface.Depth=targetDepth;navSlide.X=targetNav;SettleTabs();quickReveal=quickExpanded?1:0;PaintQuickBar();StopMorph();UpdateContentClip();}
         }
         static void IntegrateSpring(ref double value,ref double velocity,double target,double dt,double damping,double response) {
             double omega=2*Math.PI/response,decay=damping*omega,frequency=omega*Math.Sqrt(1-damping*damping),offset=value-target;
@@ -890,7 +895,7 @@ namespace Iris {
         }
         void Blink() {if(eyes.Visibility!=Visibility.Visible||!MotionEnabled())return;EyeScale(.13,.075);blinkEnd.Start();}
         void EyeScale(double value,double seconds) {foreach(var e in new Border[]{eyeLeft,eyeRight})((ScaleTransform)e.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(value,TimeSpan.FromSeconds(seconds)){EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});}
-        void OnTick(object sender,EventArgs e) {
+        void OnTick(object sender,EventArgs e) {if(!uiTesting)RefreshSearchAnalysisPermission();
             var now=DateTime.UtcNow;
             if(!preview&&!uiTesting){RefreshFullscreenVisibility();MaintainNotchWindowOrder();}
             if(countdown.Update(now))Finish();
@@ -943,14 +948,14 @@ namespace Iris {
             var side=new Border {Background=new SolidColorBrush(Color.FromRgb(21,21,23)),CornerRadius=new CornerRadius(10,0,0,10)};layout.Children.Add(side);
             var sideGrid=new Grid();side.Child=sideGrid;
             settingsSidebar=new StackPanel {Margin=new Thickness(10,43,10,0),VerticalAlignment=VerticalAlignment.Top};sideGrid.Children.Add(settingsSidebar);
-            string[] titles={"Allgemein","Anzeige","Design","Musik & Liedtexte","Timer","Ablage","Add-ons","Gaming","Downloads"};string[] glyphs={"\uE713","\uE7F4","\uE793","\uE8D6","\uE916","\uE8B7","\uE80A","\uE7FC","\uE896"};string[] colors={"#88888B","#6654E8","#77777B","#F52968","#FF8237","#EEB32C","#8768C1","#447ECA","#3197BE"};
+            string[] titles={"Allgemein","Anzeige","Design","Musik & Liedtexte","Timer","Ablage","Add-ons","Gaming","Downloads","Suche"};string[] glyphs={"\uE713","\uE7F4","\uE793","\uE8D6","\uE916","\uE8B7","\uE80A","\uE7FC","\uE896","\uE721"};string[] colors={"#88888B","#6654E8","#77777B","#F52968","#FF8237","#EEB32C","#8768C1","#447ECA","#3197BE","#8C8C90"};
             for(int i=0;i<titles.Length;i++)AddSettingsTab(settingsSidebar,titles[i],glyphs[i],colors[i]);
             var about=new StackPanel {Margin=new Thickness(10,0,10,13),VerticalAlignment=VerticalAlignment.Bottom};sideGrid.Children.Add(about);AddSettingsTab(about,"Über Iris","\uE946","#8C8C90");
             settingsBody=new Border {Margin=new Thickness(22,21,22,18)};Grid.SetColumn(settingsBody,1);layout.Children.Add(settingsBody);
             var dragArea=new Border {Height=35,VerticalAlignment=VerticalAlignment.Top,Background=Brushes.Transparent};Grid.SetColumnSpan(dragArea,2);Panel.SetZIndex(dragArea,5);layout.Children.Add(dragArea);dragArea.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(e.ButtonState==MouseButtonState.Pressed)settings.DragMove();};
             var close=Btn(new Ellipse {Width=12,Height=12,Fill=new SolidColorBrush(Color.FromRgb(255,85,94))},delegate{settings.Close();});close.Width=28;close.Height=28;close.Padding=new Thickness(0);close.Background=Brushes.Transparent;close.HorizontalAlignment=HorizontalAlignment.Left;close.VerticalAlignment=VerticalAlignment.Top;close.Margin=new Thickness(6,5,0,0);close.ToolTip=L.T("Einstellungen schließen");Panel.SetZIndex(close,6);layout.Children.Add(close);
             settings.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape)settings.Close();};
-            settings.Closed+=delegate{settings=null;Save();if(!PointerInsideNotch())collapse.Start();};SetupSettingsMotion(settings,shell,sideGrid);RenderSettingsSection();settings.Show();
+            settings.Closed+=delegate{settings=null;Save();if(!PointerInsideNotch())collapse.Start();};SetupSettingsMotion(settings,shell,sideGrid);RenderSettingsSection();if(!headlessTesting)settings.Show();
         }
         void AddSettingsTab(StackPanel parent,string title,string glyph,string color){
             var row=new StackPanel {Orientation=Orientation.Horizontal};row.Children.Add(new Border {Width=22,Height=22,CornerRadius=new CornerRadius(6),Background=(Brush)new BrushConverter().ConvertFromString(color),Child=Glyph(glyph,14,Brushes.White)});((TextBlock)((Border)row.Children[0]).Child).HorizontalAlignment=HorizontalAlignment.Center;
@@ -978,7 +983,7 @@ namespace Iris {
                 SettingsLabel(panel,L.T("Verhalten"));SettingsGroup(panel,SettingsInfo(L.T("Läuft im Hintergrund weiter"),L.T("Der Timer bleibt beim Schließen der Notch aktiv. Bei Ablauf gibt es einen Ton und eine Benachrichtigung.")));
             }else if(settingsSection=="Ablage"){
                 SettingsLabel(panel,L.T("Dateien"));SettingsGroup(panel,SettingRow(L.T("Ablage anzeigen"),L.T("Dateien per Drag & Drop oder Plus hinzufügen"),prefs.Shelf,SetShelfEnabled),SettingsInfo(L.T("Originaldateien bleiben erhalten"),L.T("Einträge sind Verweise. Das Entfernen aus der Ablage löscht keine Dateien.")));var open=Btn(L.T("Ablage öffnen"),delegate{SetShelfEnabled(true);settings.Close();SwitchPage("Ablage",false);Open();});open.Margin=new Thickness(0,14,0,0);panel.Children.Add(open);
-            }else if(settingsSection=="Downloads"){BuildDownloadSettings(panel);
+            }else if(settingsSection=="Suche"){BuildSearchSettings(panel); }else if(settingsSection=="Downloads"){BuildDownloadSettings(panel);
             }else if(settingsSection=="Gaming"){
                 BuildGamingSettings(panel);
             }else if(settingsSection=="Add-ons"){
@@ -1227,7 +1232,7 @@ namespace Iris {
                 if(time>=15.2){recorder.Stop();File.WriteAllLines(System.IO.Path.Combine(root,"motion-trace.csv"),trace);Close();}
             };recorder.Start();
         }
-        void OnClosed(object sender,EventArgs e) {shuttingDown=true;monitorGeneration++;if(monitorRefresh!=null)monitorRefresh.Stop();StopAutomaticUpdates();CancelAddonTileDrag();if(shelfNoticeTimer!=null)shelfNoticeTimer.Stop();DisposeDownloads();DisposeAddonActions();Microsoft.Win32.SystemEvents.UserPreferenceChanged-=OnMaterialPreferenceChanged;if(glassBackdrop!=null)glassBackdrop.Dispose();if(gamingPoll!=null)gamingPoll.Stop();if(gamingReader!=null)gamingReader.Dispose();if(avoidPoll!=null)avoidPoll.Stop();CancelCursorAvoidance();if(idleEyesWatch!=null)idleEyesWatch.Stop();Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPowerChanged;foreach(var addonTimer in addonTimers.Values)addonTimer.Stop();if(addonWindow!=null)addonWindow.Close();if(systemVolumeObserver!=null)systemVolumeObserver.Dispose();if(audioPoll!=null)audioPoll.Stop();if(hudDismiss!=null)hudDismiss.Stop();if(audioSessions!=null)audioSessions.Dispose();if(uiMotion!=null)uiMotion.Dispose();if(timerNoticeTimer!=null)timerNoticeTimer.Stop();if(playerTimer!=null)playerTimer.Stop();if(lyricsRequest!=null)lyricsRequest.Cancel();StopMorph();countdown.Update(DateTime.UtcNow);Save();tick.Stop();collapse.Stop();hoverWatch.Stop();blinkTimer.Stop();blinkEnd.Stop();mascotTimer.Stop();finishedTimer.Stop();StopMedia();if(tray!=null){tray.Visible=false;tray.Dispose();}if(settings!=null)settings.Close();Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=OnDisplayChanged;}
+        void OnClosed(object sender,EventArgs e) {shuttingDown=true;DisposeFileSearch();monitorGeneration++;if(monitorRefresh!=null)monitorRefresh.Stop();StopAutomaticUpdates();CancelAddonTileDrag();if(shelfNoticeTimer!=null)shelfNoticeTimer.Stop();DisposeDownloads();DisposeAddonActions();Microsoft.Win32.SystemEvents.UserPreferenceChanged-=OnMaterialPreferenceChanged;if(glassBackdrop!=null)glassBackdrop.Dispose();if(gamingPoll!=null)gamingPoll.Stop();if(gamingReader!=null)gamingReader.Dispose();if(avoidPoll!=null)avoidPoll.Stop();CancelCursorAvoidance();if(idleEyesWatch!=null)idleEyesWatch.Stop();Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPowerChanged;foreach(var addonTimer in addonTimers.Values)addonTimer.Stop();if(addonWindow!=null)addonWindow.Close();if(systemVolumeObserver!=null)systemVolumeObserver.Dispose();if(audioPoll!=null)audioPoll.Stop();if(hudDismiss!=null)hudDismiss.Stop();if(audioSessions!=null)audioSessions.Dispose();if(uiMotion!=null)uiMotion.Dispose();if(timerNoticeTimer!=null)timerNoticeTimer.Stop();if(playerTimer!=null)playerTimer.Stop();if(lyricsRequest!=null)lyricsRequest.Cancel();StopMorph();countdown.Update(DateTime.UtcNow);Save();tick.Stop();collapse.Stop();hoverWatch.Stop();blinkTimer.Stop();blinkEnd.Stop();mascotTimer.Stop();finishedTimer.Stop();StopMedia();if(tray!=null){tray.Visible=false;tray.Dispose();}if(settings!=null)settings.Close();Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=OnDisplayChanged;}
         [StructLayout(LayoutKind.Sequential)]struct POINT {public int X,Y;}
         [DllImport("user32.dll")]static extern bool GetCursorPos(out POINT point);
         [StructLayout(LayoutKind.Sequential)]struct RECT {public int Left,Top,Right,Bottom;}

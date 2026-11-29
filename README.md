@@ -21,6 +21,7 @@ Choose a package under **Assets** on the [latest release](https://github.com/Dra
 - **Tools** — Set a countdown, save up to four file or folder shortcuts, and control app volume individually.
 - **Gaming and downloads** — See measured FPS in supported games and progress for supported downloads. Iris guides you through the one-time Chrome connection.
 - **Add-ons** — Assign supported app actions to eight configurable tiles.
+- **Search** — Find files as you type across automatically detected local drives, with a larger results view and optional local image-content search. See the [search guide](app/SEARCH.md) for model requirements.
 
 Open **Settings** from the Iris icon in the Windows notification area or the rightmost button in the quick bar. You can change the interface language under **Settings → General**.
 

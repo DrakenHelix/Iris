@@ -13,7 +13,7 @@ namespace Iris {
         const int Samples=12;
         const double FadeDepth=18,BlurDepth=26,MaxBlur=4.5;
         readonly MixerScroll scroll;
-        readonly StackPanel rows;
+        readonly Panel rows;
         readonly LinearGradientBrush mask=new LinearGradientBrush{MappingMode=BrushMappingMode.Absolute,StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
         readonly GradientStop[] top=new GradientStop[Samples+1],bottom=new GradientStop[Samples+1];
         readonly Dictionary<FrameworkElement,BlurEffect> effects=new Dictionary<FrameworkElement,BlurEffect>();
@@ -21,7 +21,7 @@ namespace Iris {
         public bool Enabled=true,BlurEnabled=true;
         public double TopStrength {get;private set;}
         public double BottomStrength {get;private set;}
-        public MixerEdgeFade(MixerScroll scroll,StackPanel rows){
+        public MixerEdgeFade(MixerScroll scroll,Panel rows){
             this.scroll=scroll;this.rows=rows;
             for(int i=0;i<=Samples;i++){top[i]=new GradientStop(Colors.White,0);bottom[i]=new GradientStop(Colors.White,1);mask.GradientStops.Add(top[i]);mask.GradientStops.Add(bottom[i]);}
             scroll.PositionPainted+=Update;scroll.SizeChanged+=delegate{Update();};rows.SizeChanged+=delegate{Update();};scroll.Loaded+=delegate{Update();};
