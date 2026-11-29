@@ -9,6 +9,130 @@ using System.Windows.Threading;
 
 namespace Iris {
     public sealed partial class NotchWindow {
+        internal void VerifyGameResolutionDuringStartup(List<string> results) {
+            if(gamingPoll.IsEnabled)throw new Exception("Game polling started before the window loaded.");
+            var context=System.Threading.SynchronizationContext.Current;
+            Exception failure=null;
+            bool completed=false, ranOnWorker=false;
+            try {
+                System.Threading.SynchronizationContext.SetSynchronizationContext(null);
+                QueueGameResolution(
+                    ()=>{
+                        ranOnWorker=!Dispatcher.CheckAccess();
+                        return new GameTarget{Pid=42,Started=123,Name="Startup fixture"};
+                    },
+                    target=>{
+                        try {
+                            Dispatcher.VerifyAccess();
+                            if(!ranOnWorker||target==null)throw new Exception("Game resolution skipped the worker.");
+                            ApplyGamingTarget(target);
+                        } catch(Exception ex) { failure=ex; }
+                        finally { completed=true; }
+                    });
+                PumpSearchQa(()=>completed);
+            } finally { System.Threading.SynchronizationContext.SetSynchronizationContext(context); }
+            if(failure!=null)throw new Exception("Game resolution touched WPF outside its dispatcher.",failure);
+            if(gamingTarget==null||gamingTarget.Pid!=42)throw new Exception("Game resolution did not update the target.");
+            completed=false;
+            try {
+                System.Threading.SynchronizationContext.SetSynchronizationContext(null);
+                QueueGameResolution(()=>null,target=>{
+                    try {
+                        Dispatcher.VerifyAccess();
+                        ApplyGamingTarget(target);
+                    } catch(Exception ex) { failure=ex; }
+                    finally { completed=true; }
+                });
+                PumpSearchQa(()=>completed);
+            } finally { System.Threading.SynchronizationContext.SetSynchronizationContext(context); }
+            if(failure!=null||gamingTarget!=null)throw new Exception("A non-game foreground result did not clear the target on the dispatcher.",failure);
+            results.Add("PASS: Startup game detection without a synchronization context reads on a worker and applies the result on the WPF dispatcher. No visible window or capture helper.");
+        }
+
+        internal static void VerifyAutomaticGameCatalog(List<string> results) {
+            string fixture = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data-qa", "games-" + Guid.NewGuid().ToString("N"));
+            string roaming = Path.Combine(fixture, "Roaming");
+            string programData = Path.Combine(fixture, "ProgramData");
+            string recomp = Path.Combine(roaming, "com.recomplauncher.app");
+            string library = Path.Combine(fixture, "Games", "Recompiled");
+            string other = Path.Combine(fixture, "Games", "Another Recomp");
+            string epic = Path.Combine(fixture, "Epic", "Installed Game");
+            string app = Path.Combine(fixture, "Epic", "Editor");
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            Action<string,object> write = (path,data) => {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, json.Serialize(data));
+            };
+            write(Path.Combine(recomp,"library.json"), new {
+                installed = new Dictionary<string,object> {
+                    {"game", new {path=library, exe="bin/recomp.exe", name="Recompiled Game"}},
+                    {"other", new {path=other, exe="play.cmd", name="Second Game"}}
+                }
+            });
+            string manifests=Path.Combine(programData,"Epic","EpicGamesLauncher","Data","Manifests");
+            write(Path.Combine(manifests,"game.item"),new {
+                InstallLocation=epic, LaunchExecutable="Start.exe", DisplayName="Epic Game",
+                MainWindowProcessName="EpicGame-Win64-Shipping", AppCategories=new[]{"games","applications"}
+            });
+            write(Path.Combine(manifests,"app.item"),new {
+                InstallLocation=app, LaunchExecutable="Editor.exe", DisplayName="Editor", AppCategories=new[]{"applications"}
+            });
+            write(Path.Combine(manifests,"bootstrap.item"),new {
+                InstallLocation=Path.Combine(fixture,"Epic","Bootstrap Game"), LaunchExecutable="Bootstrapper.exe",
+                DisplayName="Epic Bootstrap Game", AppCategories=new[]{"games"}
+            });
+            string epicPaks=Path.Combine(fixture,"Epic","Bootstrap Game","Project","Content","Paks");
+            Directory.CreateDirectory(epicPaks);
+            File.WriteAllText(Path.Combine(epicPaks,"game.utoc"),"fixture");
+            write(Path.Combine(manifests,"broken.item"),"invalid manifest record");
+            string unity=Path.Combine(fixture,"UnityGame");
+            Directory.CreateDirectory(Path.Combine(unity,"Game_Data"));
+            File.WriteAllText(Path.Combine(unity,"UnityPlayer.dll"),"fixture");
+            File.WriteAllText(Path.Combine(unity,"Game_Data","globalgamemanagers"),"fixture");
+            string unreal=Path.Combine(fixture,"UnrealGame");
+            string paks=Path.Combine(unreal,"Content","Paks");
+            Directory.CreateDirectory(paks);
+            File.WriteAllText(Path.Combine(paks,"game.pak"),"fixture");
+            string gog=Path.Combine(fixture,"GOG");
+            write(Path.Combine(gog,"goggame-123.info"),new {
+                name="GOG Game", playTasks=new[]{new {isPrimary=true,path="bin/game.exe"},new {isPrimary=false,path="settings.exe"}}
+            });
+            string marker=Path.Combine(recomp,"playing","other");
+            Directory.CreateDirectory(Path.GetDirectoryName(marker));
+            File.WriteAllText(marker,"1234");
+            var catalog=new InstalledGameCatalog(roaming,programData,(pid,path,at)=>pid==1234);
+            Action<string,string> expect=(path,name)=>{
+                var target=GameCatalog.ResolveIdentity(42,123,path,false,null,catalog);
+                if (name==null ? target!=null : target==null||target.Name!=name||target.Path!=path||target.Pid!=42||target.Started!=123)
+                    throw new Exception("Unexpected automatic game assignment: "+path);
+            };
+            expect(Path.Combine(library,"bin","recomp.exe"),"Recompiled Game");
+            expect(Path.Combine(library,"helper.exe"),null);
+            expect(Path.Combine(other,"bin","recomp.exe"),"Second Game");
+            expect(Path.Combine(other,"recomp-launcher.exe"),null);
+            File.SetLastWriteTimeUtc(marker,DateTime.UtcNow.AddMinutes(-5));
+            expect(Path.Combine(other,"bin","recomp.exe"),null);
+            expect(Path.Combine(epic,"Start.exe"),"Epic Game");
+            expect(Path.Combine(epic,"Binaries","Win64","EpicGame-Win64-Shipping.exe"),"Epic Game");
+            expect(Path.Combine(epic+" Tools","EpicGame-Win64-Shipping.exe"),null);
+            expect(Path.Combine(epic,"CrashReportClient.exe"),null);
+            expect(Path.Combine(fixture,"Epic","Bootstrap Game","Project","Binaries","Win64","Project-Win64-Shipping.exe"),"Epic Bootstrap Game");
+            expect(Path.Combine(app,"Editor.exe"),null);
+            expect(Path.Combine(unity,"Game.exe"),"Game");
+            expect(Path.Combine(unity,"GameLauncher.exe"),null);
+            expect(Path.Combine(unreal,"Binaries","Win64","Game-Win64-Shipping.exe"),"UnrealGame");
+            expect(Path.Combine(gog,"bin","game.exe"),"GOG Game");
+            expect(Path.Combine(gog,"settings.exe"),null);
+            expect(Path.Combine(fixture,"chrome.exe"),null);
+            expect(Path.Combine(fixture,"unknown.exe"),null);
+            expect(Path.Combine(fixture,"steamapps","common","Classic","classic.exe"),"classic");
+            string manual=Path.Combine(fixture,"unknown.exe");
+            var registered=GameCatalog.ResolveIdentity(50,124,manual,true,new[]{manual},catalog);
+            if(registered==null||registered.Pid!=50||!registered.Fullscreen)throw new Exception("Manual registration no longer works.");
+            VerifyLiveFpsWindow(DateTime.UtcNow);
+            results.Add("PASS: Recomp, Epic, GOG, packaged Unity/Unreal, Steam and manual matches use the foreground process identity. Ignored stale markers, launchers, non-game apps and unrelated paths. Existing fresh frame selection checks passed.");
+        }
+
         void RunGamingUiQa(){
             var results=new List<string>();
             try{if(firstLaunchDesign)VerifyFirstLaunchDefaults(results);VerifyGaming(results);results.Add("ALL GAMING CHECKS PASSED");}

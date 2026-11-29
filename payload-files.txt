@@ -1,5 +1,6 @@
 Iris.exe
 Iris.FpsHost.exe
+Iris.SearchHost.exe
 Iris.DownloadHost.exe
 Iris.DiscordHost.exe
 Iris.SteamProgressHost.exe
@@ -7,6 +8,7 @@ Iris.exe.config
 Iris.ico
 MediaBridge.ps1
 QUICK-START.md
+SEARCH.md
 UPDATE.md
 ADDONS.md
 PHASE-4.md

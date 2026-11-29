@@ -24,7 +24,7 @@ namespace Iris {
                     throw new Exception("Settings window did not use the saved language.");
                 if(tray.ContextMenuStrip.Items[1].Text!=(english?"Settings":"Einstellungen"))
                     throw new Exception("Tray menu did not use the saved language.");
-                if(settingsTabs.Count!=10||settingsTabs.ContainsKey("Sprachsteuerung")||tray.ContextMenuStrip.Items.Count!=4)
+                if(settingsTabs.Count!=11||settingsTabs.ContainsKey("Sprachsteuerung")||tray.ContextMenuStrip.Items.Count!=4)
                     throw new Exception("Unexpected settings tab or tray entry.");
                 settingsSection="Allgemein";RenderSettingsSection();uiMotion.SnapAll();settings.UpdateLayout();
                 var startup=Descendants<FluidToggle>(settingsPages.Current).Single(t=>AutomationProperties.GetName(t)==(english?"Start with Windows":"Mit Windows starten"));

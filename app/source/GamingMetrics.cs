@@ -14,11 +14,21 @@ namespace Iris {
         public static bool IsGame(string path,IEnumerable<string> registered){
             if(string.IsNullOrWhiteSpace(path)||!System.IO.Path.IsPathRooted(path))return false;
             if(registered!=null&&registered.Any(p=>string.Equals(p,path,StringComparison.OrdinalIgnoreCase)))return true;
-            if(excluded.Contains(System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant()))return false;
+            if(excluded.Contains(System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant())||InstalledGameCatalog.IsUtility(path))return false;
             // Steam libraries retain this structure even on a different drive.
             return path.Replace('/','\\').IndexOf("\\steamapps\\common\\",StringComparison.OrdinalIgnoreCase)>=0;
         }
-        public static GameTarget Resolve(int pid,bool fullscreen,IEnumerable<string> games){string path;long started;if(!GameProcessDiscovery.Identity(pid,out path,out started)||!IsGame(path,games))return null;return new GameTarget{Pid=pid,Started=started,Path=path,Name=System.IO.Path.GetFileNameWithoutExtension(path),Fullscreen=fullscreen};}
+        internal static GameTarget Resolve(int pid,bool fullscreen,IEnumerable<string> games,InstalledGameCatalog catalog){
+            string path;
+            long started;
+            return GameProcessDiscovery.Identity(pid,out path,out started)
+                ? ResolveIdentity(pid,started,path,fullscreen,games,catalog) : null;
+        }
+
+        internal static GameTarget ResolveIdentity(int pid,long started,string path,bool fullscreen,IEnumerable<string> games,InstalledGameCatalog catalog){
+            string name=IsGame(path,games)?Path.GetFileNameWithoutExtension(path):catalog.Match(path);
+            return name==null?null:new GameTarget{Pid=pid,Started=started,Path=path,Name=name,Fullscreen=fullscreen};
+        }
     }
     public sealed class FpsSample {public double Fps;public int Pid;public string Mode="";public DateTime At;}
     public sealed class FpsFrames {
