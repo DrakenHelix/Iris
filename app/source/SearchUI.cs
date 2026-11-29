@@ -141,10 +141,10 @@ namespace Iris {
             if(fileSearch!=null||uiTesting)return;
             fileSearch=new FileSearchIndex(SearchDirectory,System.IO.Path.Combine(root,"Iris.SearchHost.exe"),()=>searchAnalysisAllowed);
             fileSearch.Changed=QueueSearchIndexUpdate;
-            try{await fileSearch.Load(CancellationToken.None);if(shuttingDown)return;await RefreshSearchDrives();UpdateSearchStatus();}
+            try{await RefreshSearchDrives();UpdateSearchStatus();}
             catch(Exception){searchFailure=L.T("Suchindex konnte nicht geladen werden");UpdateSearchStatus();}
         }
-        void RefreshSearchAnalysisPermission(){searchAnalysisAllowed=!shuttingDown&&!gamingVisible&&!designFullscreen&&InputIdle.Seconds()>=7;if(fileSearch!=null&&DateTime.UtcNow>=nextSearchDrives&&!searchDrivesBusy)PollSearchDrives();}
+        void RefreshSearchAnalysisPermission(){searchAnalysisAllowed=prefs.SearchImages&&!shuttingDown&&gamingTarget==null&&!designFullscreen&&InputIdle.Seconds()>=7;if(fileSearch!=null&&DateTime.UtcNow>=nextSearchDrives&&!searchDrivesBusy)PollSearchDrives();}
         void OpenSearch(){SwitchPage("Suche",true);SearchTextChanged();if(!uiTesting)Dispatcher.BeginInvoke(new Action(delegate{if(page=="Suche"&&isOpen){Activate();searchInput.Focus();}}),System.Windows.Threading.DispatcherPriority.Input);}
         void ShowSearchSettings(){ShowSettings();settingsSection="Suche";RenderSettingsSection();}
         void CancelSearchQuery(){searchGeneration++;searchBusy=false;searchQueryRunning=false;searchRefreshRequested=false;if(searchQuery!=null){searchQuery.Cancel();searchQuery.Dispose();searchQuery=null;}}
@@ -172,7 +172,7 @@ namespace Iris {
                 bool semantic=prefs.SearchImages&&query.Length>=3&&(uiTesting&&searchQaFull!=null||fileSearch!=null&&fileSearch.ImageCount>0);
                 if(typed||!semantic){
                     // Only a new query publishes the immediate filename-only list.
-                    var names=await Task.Run(()=>uiTesting&&searchQaNames!=null?searchQaNames(query):fileSearch.Names(query,40),token);
+                    var names=await Task.Run(()=>uiTesting&&searchQaNames!=null?searchQaNames(query):fileSearch.Names(query,40,token),token);
                     if(generation!=searchGeneration||shuttingDown)return;ShowSearchHits(names,!typed);
                 }
                 if(!semantic)return;

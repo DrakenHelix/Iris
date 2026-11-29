@@ -56,9 +56,11 @@ namespace Iris {
     }
     internal static class SearchCache {
 
-        internal static List<SearchFile> Read(string path){
-            var items=new List<SearchFile>();if(!File.Exists(path))return items;
-            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+        internal static List<SearchFile> Read(string path){return Entries(path).ToList();}
+
+        internal static IEnumerable<SearchFile> Entries(string path){
+            if(!File.Exists(path))yield break;
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,65536,FileOptions.SequentialScan))
             using(var r=new BinaryReader(stream,Encoding.UTF8)){
                 if(stream.Length>2L*1024*1024*1024||r.ReadString()!="IRIS-SEARCH-1")throw new InvalidDataException("Invalid search index.");
                 int count=r.ReadInt32();if(count<0||count>stream.Length/19)throw new InvalidDataException("Invalid search index count.");
@@ -67,9 +69,9 @@ namespace Iris {
                     if(item.Path.Length>32768||!System.IO.Path.IsPathRooted(item.Path))throw new InvalidDataException("Invalid search path.");
                     item.FoldedName=SearchRanking.Fold(System.IO.Path.GetFileName(item.Path));
                     if(r.ReadBoolean()){item.Vector=new float[512];double norm=0;for(int j=0;j<512;j++){float v=r.ReadSingle();if(float.IsNaN(v)||float.IsInfinity(v))throw new InvalidDataException("Invalid embedding.");item.Vector[j]=v;norm+=(double)v*v;}if(Math.Abs(norm-1)>.02)throw new InvalidDataException("Invalid embedding length.");}
-                    items.Add(item);
+                    yield return item;
                 }
-            }return items;
+            }
         }
         internal static void Write(string path,IEnumerable<SearchFile> source){
             string temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
@@ -123,30 +125,62 @@ namespace Iris {
         sealed class Response {public float[] vector {get;set;}public string error {get;set;}public bool fatal {get;set;}}
         readonly SemaphoreSlim gate=new SemaphoreSlim(1);
         readonly string folder,executable;
+        readonly Timer idleTimer;
+        static readonly TimeSpan IdleLimit=TimeSpan.FromSeconds(30);
         Process process;
-        bool disposed,verified;
-        internal SearchInference(string folder,string executable){this.folder=folder;this.executable=executable;}
+        string workerKind;
+        DateTime lastUse;
+        volatile bool disposed,releaseRequested;
+        bool verified;
+        internal SearchInference(string folder,string executable){this.folder=folder;this.executable=executable;idleTimer=new Timer(ReleaseIdle,null,Timeout.Infinite,Timeout.Infinite);}
         internal async Task<float[]> Encode(string kind,string value,CancellationToken token){
             await gate.WaitAsync(token).ConfigureAwait(false);
             try{
                 token.ThrowIfCancellationRequested();if(disposed)throw new ObjectDisposedException("SearchInference");
+                releaseRequested=false;
+                // WinML can retain native allocations until its process exits. A
+                // text query and a background image batch use separate lifetimes.
+                if(process!=null&&workerKind!=kind)Stop(true);
                 if(process==null||process.HasExited){
                     if(!verified){foreach(var file in SearchModels.Files){token.ThrowIfCancellationRequested();if(!SearchModels.Valid(System.IO.Path.Combine(folder,file.Name),file))throw new InvalidDataException("Model checksum mismatch.");}verified=true;}
                     if(process!=null)process.Dispose();
                     process=Process.Start(new ProcessStartInfo(executable,"\""+folder+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8});
+                    workerKind=kind;
                     process.ErrorDataReceived+=delegate{};process.BeginErrorReadLine();
                 }
                 var serializer=new JavaScriptSerializer{MaxJsonLength=65536};
                 await process.StandardInput.WriteLineAsync(serializer.Serialize(new {kind=kind,value=value})).ConfigureAwait(false);
                 var read=process.StandardOutput.ReadLineAsync();
                 // Drain an in-flight response even when a query is superseded, preserving pipe ordering.
-                if(await Task.WhenAny(read,Task.Delay(TimeSpan.FromSeconds(90))).ConfigureAwait(false)!=read){Stop();throw new TimeoutException("Local image search timed out.");}
+                using(var timeout=new CancellationTokenSource()){
+                    if(await Task.WhenAny(read,Task.Delay(TimeSpan.FromSeconds(90),timeout.Token)).ConfigureAwait(false)!=read){Stop();throw new TimeoutException("Local image search timed out.");}
+                    timeout.Cancel();
+                }
                 string line=await read.ConfigureAwait(false);if(line==null)throw new IOException("Local image search stopped.");
                 var response=serializer.Deserialize<Response>(line);if(response!=null&&response.error!=null&&!response.fatal)throw new SearchImageException(response.error);if(response==null||response.vector==null||response.vector.Length!=512)throw new InvalidDataException(response==null?"Invalid search response.":response.error??"Invalid search embedding.");
                 token.ThrowIfCancellationRequested();return response.vector;
+            }finally{
+                lastUse=DateTime.UtcNow;
+                if(disposed||releaseRequested)Stop();else ScheduleRelease(IdleLimit);
+                gate.Release();
+            }
+        }
+        void ScheduleRelease(TimeSpan delay){try{idleTimer.Change(delay,Timeout.InfiniteTimeSpan);}catch(ObjectDisposedException){}}
+        void ReleaseIdle(object state){
+            if(!gate.Wait(0))return;
+            try{
+                if(process==null)return;
+                TimeSpan remaining=IdleLimit-(DateTime.UtcNow-lastUse);
+                if(disposed||releaseRequested||remaining<=TimeSpan.Zero)Stop();else ScheduleRelease(remaining);
             }finally{gate.Release();}
         }
-        void Stop(){if(process!=null){try{process.StandardInput.Close();}catch(InvalidOperationException){}catch(IOException){}process.Dispose();process=null;}}
-        public void Dispose(){disposed=true;Stop();}
+        internal void ReleaseWhenIdle(){releaseRequested=true;ReleaseIdle(null);}
+        void Stop(bool wait=false){
+            if(process==null)return;
+            try{process.StandardInput.Close();if(wait)process.WaitForExit(1500);}
+            catch(InvalidOperationException){}catch(IOException){}catch(System.ComponentModel.Win32Exception){}
+            finally{process.Dispose();process=null;workerKind=null;}
+        }
+        public void Dispose(){disposed=true;idleTimer.Dispose();ReleaseWhenIdle();}
     }
 }

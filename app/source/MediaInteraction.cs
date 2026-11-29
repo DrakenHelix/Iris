@@ -77,6 +77,7 @@ namespace Iris {
             try{seekCommand=SendMediaCommand("seek",mediaTimelineStart+seekTarget);mediaSeek.ToolTip=L.T("Position anklicken oder ziehen");}
             catch{seekPending=false;mediaSeek.ToolTip=L.T("Spulauftrag konnte nicht gesendet werden.");}
             if(seekPending&&!reportedSeekSupport&&mediaSource.IndexOf("AppleMusic",StringComparison.OrdinalIgnoreCase)>=0&&!uiTesting)SeekAppleTimeline(seekCommand,seekIdentity,seekTarget,mediaDuration);
+            WakePlayer();
             RefreshMediaProgress();
         }
         async void SeekAppleTimeline(string command,string identity,double target,double duration){

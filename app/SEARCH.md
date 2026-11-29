@@ -18,13 +18,13 @@ Iris analyzes supported images on the detected local drives and keeps a local in
 
 Try a descriptive term such as **PlayStation**, **a cat**, or **a red car**. Results can include files whose names do not contain those words. English phrases usually work best with this CLIP model. Similarity is approximate: a high-ranked result is not a guaranteed object identification. This is image-content search, not document-content search or OCR.
 
-Your images and query text stay on this PC. The model worker has no networking code. The network is used only when you explicitly download or verify/download missing model files. Search metadata, embeddings and model files are kept inside your Iris data folder's `Search` directory. They are not included in releases.
+Your images and query text stay on this PC. The model worker has no networking code. The network is used only when you explicitly download or verify/download missing model files. Search metadata, embeddings and model files are kept inside your Iris data folder's `Search` directory. The worker loads one model at a time. Iris closes it after 30 seconds without inference.
 
 ## Scope and limitations
 
 - Available local drives with drive letters are detected automatically, including ready USB disks. Network mappings, optical drives and unavailable or locked drives are not scanned. Windows access permissions still apply; Iris does not request administrator privileges to bypass them.
-- There is no 100,000-file cutoff. The initial scan can take time on large disks; previously indexed files remain searchable and new entries appear progressively. Cache size and memory remain subject to practical system limits.
-- Changed, created and deleted files are updated from filesystem notifications, rather than rescanning every drive for each change. A full refresh is used for startup, drive changes, a lost notification buffer or an explicit reindex request. The cache is saved periodically and after full scans, so a restart may require refreshing recent entries.
+- There is no 100,000-file cutoff. Iris keeps the index on disk and reads it in small batches. The initial scan can take time on large disks; new entries appear progressively. The first start after upgrading from 1.1.4 imports the previous index and its image analysis while retaining the old cache file for rollback.
+- Filesystem notifications update changed, created and deleted entries directly in the index. A full refresh runs at startup, after drive changes, after a lost notification buffer or when you explicitly request it.
 - Offline/cloud-only files and reparse points are skipped to avoid unexpected cloud downloads and recursive links. Protected or inaccessible locations are skipped and reported in the indexing status.
 - Image analysis supports formats the Windows image decoder can open, including ordinary JPEG, PNG, BMP and TIFF. WebP availability depends on Windows decoding support. Files larger than 64 MB or 40 megapixels are skipped. Not every image format or orientation can be decoded.
 - Local image inference requires compatible Windows Machine Learning support (Windows 10 1809 or newer). If the model cannot run, filename search remains available and Iris reports the issue.

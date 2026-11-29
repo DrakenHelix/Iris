@@ -37,7 +37,7 @@ namespace Iris {
         string playToggleCommand;
         DateTime playToggleDeadline;
         void BeginImmediatePlaybackToggle(){
-            playToggleExpected=!(playTogglePending?playToggleExpected:isPlaying);playTogglePending=true;playToggleAcknowledged=false;playToggleCommand=null;playToggleDeadline=DateTime.UtcNow.AddSeconds(2);ApplyPlaybackGlyph();
+            playToggleExpected=!(playTogglePending?playToggleExpected:isPlaying);playTogglePending=true;playToggleAcknowledged=false;playToggleCommand=null;playToggleDeadline=DateTime.UtcNow.AddSeconds(2);ApplyPlaybackGlyph();WakePlayer();
         }
         void ApplyPlaybackGlyph(){
             if(playTogglePending&&DateTime.UtcNow>=playToggleDeadline)playTogglePending=false;
@@ -62,38 +62,60 @@ namespace Iris {
             compactLyrics.SetBinding(OpacityProperty,new System.Windows.Data.Binding("Opacity"){Source=compact});compactLyrics.SetBinding(IsHitTestVisibleProperty,new System.Windows.Data.Binding("IsHitTestVisible"){Source=compact});
             var row=new Grid();row.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(28)});row.ColumnDefinitions.Add(new ColumnDefinition());compactLyrics.Child=row;var note=new DesignSymbol("music",ink){Width=16,Height=16,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};row.Children.Add(note);compactLyricText=new RollingLyric();Grid.SetColumn(compactLyricText,1);row.Children.Add(compactLyricText);
             lastLyricCompactSpan=ClosedSpan;
-            playerTimer=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(16)};playerTimer.Tick+=delegate{double dt=Math.Min(.06,playerWatch.Elapsed.TotalSeconds);playerWatch.Restart();bool active=seekPending||playTogglePending||isPlaying||isOpen&&page=="Musik"||coverFolding||coverPending||volumeOpen||volumeReveal>.001||volumeDirty||Math.Abs(coverX-1)>.001||Math.Abs(coverVelocity)>.01||mediaSeek.Highlight>.001||volumeSlider.Highlight>.001||Math.Abs(coverRest-(mediaAvailable&&!isPlaying?.86:1))>.001||compactPulse.Activity>.001||mediaButtons.Any(b=>b.PressActive||Math.Abs(b.Value-b.Target)>.001||b.Compression>.001||b.Button.Content is TransportSymbol&&((TransportSymbol)b.Button.Content).ActionRunning);if(!uiTesting&&active)StepPlayer(dt);else if(!uiTesting&&lyricsVisible){RefreshMediaProgress();UpdateCompactLyrics();}};playerTimer.Start();
+            playerTimer=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(16)};
+            playerTimer.Tick+=delegate{
+                double dt=Math.Min(.06,playerWatch.Elapsed.TotalSeconds);playerWatch.Restart();
+                if(!StepPlayer(dt))playerTimer.Stop();
+            };
+            foreach(var slider in new[]{mediaSeek,volumeSlider}){
+                slider.MouseEnter+=delegate{WakePlayer();};slider.MouseLeave+=delegate{WakePlayer();};
+                slider.PreviewMouseDown+=delegate{WakePlayer();};slider.PreviewMouseUp+=delegate{WakePlayer();};
+                slider.LostMouseCapture+=delegate{WakePlayer();};slider.IsEnabledChanged+=delegate{WakePlayer();};
+                slider.ValueChanged+=delegate{if(IsVisible&&isOpen&&page=="Musik")WakePlayer();};
+            }
+            compactPulse.IsVisibleChanged+=delegate{if(compactPulse.IsVisible)WakePlayer();};
+            openPulse.IsVisibleChanged+=delegate{if(openPulse.IsVisible)WakePlayer();};
+            if(!uiTesting)IsVisibleChanged+=delegate{if(IsVisible)WakePlayer();};
+        }
+        void WakePlayer(){
+            if(playerTimer==null||playerTimer.IsEnabled||uiTesting||shuttingDown)return;
+            playerWatch.Restart();playerTimer.Start();
         }
         void AnimateMediaButton(Button button){
             ExcludeButtonMotion(button);
             var state=new MediaButtonMotion {Button=button};button.RenderTransformOrigin=new Point(.5,.5);button.RenderTransform=state.Scale;mediaButtons.Add(state);
             if(button.Content==playGlyph)return;
-            button.MouseEnter+=delegate{state.Target=1.13;};button.MouseLeave+=delegate{state.Target=1;};
+            button.MouseEnter+=delegate{state.Target=1.13;WakePlayer();};button.MouseLeave+=delegate{state.Target=1;WakePlayer();};
             button.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler(delegate{BeginMediaPress(state,false);}),true);
-            button.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,new MouseButtonEventHandler(delegate{state.Held=false;state.ReleaseQueued=true;}),true);
-            button.LostMouseCapture+=delegate{state.Held=false;state.ReleaseQueued=true;};
+            button.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,new MouseButtonEventHandler(delegate{state.Held=false;state.ReleaseQueued=true;WakePlayer();}),true);
+            button.LostMouseCapture+=delegate{state.Held=false;state.ReleaseQueued=true;WakePlayer();};
             button.Click+=delegate{if(!state.PressActive)BeginMediaPress(state,true);var symbol=button.Content as TransportSymbol;if(symbol!=null)symbol.TriggerAction(MotionEnabled());};
         }
-        void BeginMediaPress(MediaButtonMotion state,bool release){state.PressActive=true;state.Held=!release;state.ReleaseQueued=release;state.PressAge=0;}
-        void StepMediaButton(MediaButtonMotion state,double dt,bool animate){
+        void BeginMediaPress(MediaButtonMotion state,bool release){state.PressActive=true;state.Held=!release;state.ReleaseQueued=release;state.PressAge=0;WakePlayer();}
+        bool StepMediaButton(MediaButtonMotion state,double dt,bool animate){
             state.PressAge+=dt;
             if(state.PressActive&&state.ReleaseQueued&&!state.Held&&state.PressAge>=.075){state.PressActive=false;state.ReleaseQueued=false;if(animate)state.Velocity=Math.Max(state.Velocity,3.6);}
             double target=state.PressActive?.84:state.Target;
             if(animate){PlayerSpring.Step(ref state.Value,ref state.Velocity,target,dt,state.PressActive?.115:.25,state.PressActive?1:.58);PlayerSpring.Step(ref state.Compression,ref state.CompressionVelocity,state.PressActive?1:0,dt,.13,.8);}
-            else{state.Value=target;state.Velocity=0;state.Compression=state.PressActive?1:0;}
+            else{state.Value=target;state.Velocity=state.CompressionVelocity=0;state.Compression=state.PressActive?1:0;}
             state.Scale.ScaleX=state.Value*(1+.045*state.Compression);state.Scale.ScaleY=state.Value*(1-.035*state.Compression);
             var symbol=state.Button.Content as TransportSymbol;if(symbol!=null)symbol.StepAction(dt,animate);
+            return Math.Abs(state.Value-target)>.0005||state.Velocity!=0||state.CompressionVelocity!=0||state.PressActive&&state.ReleaseQueued&&!state.Held||symbol!=null&&symbol.ActionRunning;
         }
-        void StepPlayer(double dt){
+        bool StepPlayer(double dt){
             bool animate=MotionEnabled();
             if(playTogglePending&&DateTime.UtcNow>=playToggleDeadline)ApplyPlaybackGlyph();
             if(seekPending&&DateTime.UtcNow>=seekDeadline)ConfirmSeekSnapshot();
-            if(mediaAvailable){RefreshMediaProgress();}
-            compactPulse.Visibility=mediaAvailable&&isPlaying?Visibility.Visible:Visibility.Collapsed;openPulse.Visibility=mediaAvailable&&isPlaying&&page=="Musik"?Visibility.Visible:Visibility.Collapsed;RefreshPassiveSlots();
-            compactPulse.Step(dt,mediaAvailable&&isPlaying,animate);openPulse.Step(dt,mediaAvailable&&isPlaying,animate);
-            foreach(var button in mediaButtons)StepMediaButton(button,dt,animate);
+            bool openPlayer=IsVisible&&isOpen&&page=="Musik";
+            if(mediaAvailable&&(openPlayer||uiTesting))RefreshMediaProgress();
+            RefreshPassiveSlots();
+            bool pulseCompact=IsVisible&&!isOpen&&compactPulse.IsVisible;
+            bool pulseOpen=openPlayer&&openPulse.IsVisible;
+            if(pulseCompact||uiTesting||!isPlaying&&compactPulse.Activity>0)compactPulse.Step(dt,mediaAvailable&&isPlaying,animate);
+            if(pulseOpen||uiTesting||!isPlaying&&openPulse.Activity>0)openPulse.Step(dt,mediaAvailable&&isPlaying,animate);
+            bool buttonsMoving=false;foreach(var button in mediaButtons)buttonsMoving|=StepMediaButton(button,dt,animate);
             double rest=mediaAvailable&&!isPlaying?.86:1;
-            if(animate)PlayerSpring.Step(ref coverRest,ref coverRestVelocity,rest,dt,.34,.72);else coverRest=rest;
+            if(animate)PlayerSpring.Step(ref coverRest,ref coverRestVelocity,rest,dt,.34,.72);else{coverRest=rest;coverRestVelocity=0;}
             if(!animate){if(coverPending)ApplyPendingArtwork();coverFolding=false;coverX=1;coverVelocity=0;}
             else{
                 PlayerSpring.Step(ref coverX,ref coverVelocity,coverFolding?.04:1,dt,coverFolding?.20:.32,coverFolding?1:.68);
@@ -102,12 +124,17 @@ namespace Iris {
             }
             artScale.ScaleX=coverX*coverRest;artScale.ScaleY=coverRest;artTilt.Angle=skipDirection*4*(1-coverX);
             if(volumeOpen&&volumeLeave!=DateTime.MinValue&&DateTime.UtcNow>=volumeLeave&&!volumeSlider.Dragging&&!volumeHost.IsMouseOver){volumeOpen=false;volumeLeave=DateTime.MinValue;}
-            if(animate)PlayerSpring.Step(ref volumeReveal,ref volumeRevealVelocity,volumeOpen?1:0,dt,.28,.78);else volumeReveal=volumeOpen?1:0;
+            if(animate)PlayerSpring.Step(ref volumeReveal,ref volumeRevealVelocity,volumeOpen?1:0,dt,.28,.78);else{volumeReveal=volumeOpen?1:0;volumeRevealVelocity=0;}
             volumeSlider.Width=Math.Max(0,70*volumeReveal);volumeSlider.Opacity=Math.Max(0,Math.Min(1,volumeReveal));volumeSlider.Visibility=volumeReveal>.005?Visibility.Visible:Visibility.Hidden;
-            mediaSeek.Step(dt,animate);volumeSlider.Step(dt,animate);speakerSymbol.Step(dt,volumeSlider.Value,volumeSlider.Pressure,animate);UpdateCompactLyrics();
+            bool slidersMoving=mediaSeek.Step(dt,animate)|volumeSlider.Step(dt,animate);
+            speakerSymbol.Step(dt,volumeSlider.Value,volumeSlider.Pressure,animate);
             if(volumeDirty&&!uiTesting)volumeDirty=false;
+            return playTogglePending||seekPending||coverFolding||coverPending||coverVelocity!=0||coverRestVelocity!=0||volumeRevealVelocity!=0||
+                buttonsMoving||slidersMoving||volumeOpen&&volumeLeave!=DateTime.MinValue||Math.Abs(speakerSymbol.Level-volumeSlider.Value)>.001||
+                isPlaying&&(openPlayer||animate&&(pulseCompact||pulseOpen));
         }
         void ChangeArtwork(ImageSource next,bool animate){
+            WakePlayer();
             if(!animate||!MotionEnabled()||artwork.Source==null){artwork.Source=next;artworkPlaceholder.Visibility=next==null?Visibility.Visible:Visibility.Collapsed;coverPending=false;coverFolding=false;coverX=animate&&next!=null?.78:1;coverVelocity=0;return;}
             nextArtwork=next;coverPending=true;coverFolding=true;
         }
@@ -142,7 +169,7 @@ namespace Iris {
             var volume=SymbolButton("volume",L.T("Stummschalten · nur diese Quelle"),TogglePlayerMute);playerMuteButton=volume;volume.HorizontalAlignment=HorizontalAlignment.Right;speakerSymbol=new SpeakerSymbol {Width=24,Height=24};var symbolHost=new Grid{Width=28,Height=28,IsHitTestVisible=false};symbolHost.Children.Add(speakerSymbol);playerMuteMark=new MuteMark(uiMotion,false);symbolHost.Children.Add(playerMuteMark);volume.Content=symbolHost;volumeHost.Children.Add(volume);AnimateMediaButton(volume);
             volumeSlider=new MotionSlider {CapsuleMode=true,Minimum=0,Maximum=1,Width=0,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,0,36,0),Visibility=Visibility.Hidden,Opacity=0};volumeHost.Children.Add(volumeSlider);
             volumeSlider.ValueChanged+=delegate{UpdatePlayerMuteVisual();if(!volumeUpdating&&!uiTesting){pendingVolume=volumeSlider.Value;pendingVolumeKey=playerVolumeKey;volumeDirty=true;SetSourceVolume(pendingVolumeKey,pendingVolume);}};
-            volumeHost.MouseEnter+=delegate{if(!uiTesting)OpenVolume();};volumeHost.MouseLeave+=delegate{volumeLeave=DateTime.UtcNow.AddMilliseconds(240);};
+            volumeHost.MouseEnter+=delegate{if(!uiTesting)OpenVolume();};volumeHost.MouseLeave+=delegate{volumeLeave=DateTime.UtcNow.AddMilliseconds(240);WakePlayer();};
         }
         void AnimateTrackText(){foreach(var t in new[]{trackTitle,trackArtist}){var move=new TranslateTransform(0,4);t.RenderTransform=move;t.BeginAnimation(OpacityProperty,new DoubleAnimation(.3,1,TimeSpan.FromMilliseconds(MotionEnabled()?220:0)));move.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(4,0,TimeSpan.FromMilliseconds(MotionEnabled()?300:0)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});}}
         bool PlayerDragging(){return fileDragActive||MixerDragging()||mediaSeek!=null&&mediaSeek.Dragging||volumeSlider!=null&&volumeSlider.Dragging;}

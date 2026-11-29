@@ -40,7 +40,8 @@ namespace Iris {
         }
         void PollAudio(){
             if(shuttingDown||audioSessions==null)return;
-            audioSnapshot=audioSessions.Snapshot();RefreshMixer();RefreshPlayerVolume();
+            audioSnapshot=audioSessions.Snapshot();if(isOpen&&page=="Mixer"&&IsVisible)RefreshMixer();
+            if(mediaSource.Length!=0||playerVolumeKnown)RefreshPlayerVolume();
             double current=audioSessions.Master;if(!double.IsNaN(current)){if((systemVolumeObserver==null||!systemVolumeObserver.Connected)&&!double.IsNaN(lastMaster)&&Math.Abs(current-lastMaster)>.001)ShowVolumeHud(current,L.T("Windows-Lautstärke"));lastMaster=current;}
         }
         double ShownVolume(AudioSource source){
