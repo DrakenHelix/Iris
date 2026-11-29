@@ -535,7 +535,7 @@ namespace Iris {
             BuildInlineVolume(controls);
             return g;
         }
-        void OpenVolume(){RefreshPlayerVolume();if(uiTesting&&volumeSlider.Value==0)volumeSlider.Value=.72;volumeOpen=true;volumeLeave=DateTime.MinValue;}
+        void OpenVolume(){RefreshPlayerVolume();if(uiTesting&&volumeSlider.Value==0)volumeSlider.Value=.72;volumeOpen=true;volumeLeave=DateTime.MinValue;WakePlayer();}
 
         Button TransportButton(TransportSymbol symbol,string name,Action action){var b=Btn(symbol,action);b.Width=52;b.Height=30;b.Padding=new Thickness(0);b.Background=Brushes.Transparent;b.ToolTip=name;System.Windows.Automation.AutomationProperties.SetName(b,name);AnimateMediaButton(b);return b;}
         void CommitSeek(){if(!mediaSeeking)return;mediaSeeking=false;if(mediaAvailable&&mediaDuration>0)Seek(mediaSeek.Value*mediaDuration);}
@@ -572,7 +572,7 @@ namespace Iris {
                 var d=serializer.Deserialize<Dictionary<string,object>>(line);if(!d.ContainsKey("available")){ReadPlaybackCommandResult(d);ReadSeekCommandResult(d);if(d.ContainsKey("kind")&&Convert.ToString(d["kind"])=="command"&&d.ContainsKey("success")&&!(bool)d["success"])musicDate.ToolTip=L.T("Der Player unterstützt diese Aktion gerade nicht.");return;}
                 lastMediaOutput=DateTime.UtcNow;
                 if(!(bool)d["available"]) { playTogglePending=false;seekPending=false;mediaSource="";RefreshPlayerVolume();artworkButton.IsEnabled=false;mediaAvailable=false;mediaIdentity="";mediaTitle="";isPlaying=false;trackTitle.Text=L.T("Noch keine Wiedergabe");trackArtist.Text=d.ContainsKey("error")?L.T("Windows-Mediensitzung nicht verfügbar"):L.T("Starte Musik oder ein Video in deinem Player.");mediaSeek.Value=0;mediaSeek.IsEnabled=false;trackPosition.Text="0:00";trackRemaining.Text="−0:00";playGlyph.AnimateChanges=MotionEnabled();playGlyph.Mode="play";ChangeArtwork(null,false);UpdateCompactLyrics();if(lyricsRequest!=null)lyricsRequest.Cancel();if(lyricsStatus!=null){lyricsLines.Children.Clear();lyricsStatus.Text=L.T("Starte zuerst einen Musiktitel.");lyricsStatus.Visibility=Visibility.Visible;}return; }
-                mediaAvailable=true;string oldIdentity=mediaIdentity,oldArtIdentity=mediaTitle+"|"+mediaArtist+"|"+mediaAlbum;
+                bool wasPlaying=isPlaying;mediaAvailable=true;string oldIdentity=mediaIdentity,oldArtIdentity=mediaTitle+"|"+mediaArtist+"|"+mediaAlbum;
                 mediaTitle=Convert.ToString(d["title"]);mediaSource=d.ContainsKey("source")?Convert.ToString(d["source"]):"";RefreshPlayerVolume();
                 var metadata=MediaMetadata.Clean(Convert.ToString(d["artist"]),d.ContainsKey("album")?Convert.ToString(d["album"]):"",d.ContainsKey("albumArtist")?Convert.ToString(d["albumArtist"]):"",mediaSource);mediaArtist=metadata[0];mediaAlbum=metadata[1];mediaAlbumArtist=metadata[2];isPlaying=(bool)d["playing"];
                 artworkButton.IsEnabled=!string.IsNullOrWhiteSpace(mediaSource);artworkButton.ToolTip=MediaSourceLauncher.DisplayName(mediaSource)+L.T(" öffnen");System.Windows.Automation.AutomationProperties.SetName(artworkButton,Convert.ToString(artworkButton.ToolTip));
@@ -588,6 +588,7 @@ namespace Iris {
                 if(newArtworkIdentity)AnimateTrackText();
                 if(newArtworkIdentity||(d.ContainsKey("artChanged")&&Convert.ToBoolean(d["artChanged"])))SetMediaArtwork(d,newArtworkIdentity);
                 if(oldIdentity!=mediaIdentity){lyricsData=null;lyricIndex=-2;lyricsKey="";if(lyricsVisible)LoadLyrics();}
+                if(wasPlaying!=isPlaying){UpdateCompactLyrics();WakePlayer();}
                 RefreshMediaProgress();
             } catch {}
         }
@@ -603,7 +604,7 @@ namespace Iris {
             lyricsVisible=!lyricsVisible;
             if(lyricsVisible){if(page!="Musik")SwitchPage("Musik",false);lyricsPanel.Visibility=Visibility.Visible;LoadLyrics();}
             else{if(lyricsRequest!=null)lyricsRequest.Cancel();lyricsPanel.Visibility=Visibility.Collapsed;lyricsPanel.IsHitTestVisible=false;}
-            LayoutExpanded();AnimateSurface(isOpen?(lyricsVisible?OpenSpan+344:OpenSpan):RestingSpan(),isOpen?ExpandedDepth():RestingDepth(),true);
+            UpdateCompactLyrics();LayoutExpanded();AnimateSurface(isOpen?(lyricsVisible?OpenSpan+344:OpenSpan):RestingSpan(),isOpen?ExpandedDepth():RestingDepth(),true);
         }
         async void LoadLyrics(){
             if(lyricsStatus==null)return;
@@ -717,6 +718,7 @@ namespace Iris {
                 builtStripPages=pages.ToList();
             }
             page=target;prefs.Page=page;pageLabel.Text=L.T(target);pageLabel.Visibility=target=="Musik"?Visibility.Collapsed:Visibility.Visible;
+            if(isOpen&&previous!=target){if(target=="Mixer")RefreshMixer();if(target=="Musik")WakePlayer();}
             if(target!="Musik"&&lyricsVisible){lyricsVisible=false;lyricsPanel.Visibility=Visibility.Collapsed;if(lyricsRequest!=null)lyricsRequest.Cancel();LayoutExpanded();if(isOpen)AnimateSurface(OpenSpan,ExpandedDepth(),true);}
             if(rebuilt||!animate||!MotionEnabled())SettleTabs();
             else if(previous!=target){
@@ -818,6 +820,7 @@ namespace Iris {
         }
         void Open() {
             CancelCursorAvoidance();if(isOpen)return;isOpen=true;if(page=="Suche")SearchTextChanged();mascotTimer.Stop();ShowEyes(false);if(volumeHud!=null){volumeHud.Show(false);volumeHud.Visibility=Visibility.Collapsed;hudDismiss.Stop();}
+            if(page=="Mixer")RefreshMixer();if(page=="Musik")WakePlayer();
             if(!uiTesting)hoverWatch.Start();
             expanded.Visibility=Visibility.Visible;expanded.IsHitTestVisible=true;compact.IsHitTestVisible=false;
             LayoutExpanded();if(lyricsVisible){lyricsPanel.Visibility=Visibility.Visible;}
@@ -835,7 +838,7 @@ namespace Iris {
             lastCloseStartedUtc=DateTime.UtcNow;CancelSearchQuery();searchResultsMotion.Snap();uiMotion.Cancel(searchResultsMotion);collapse.Stop();hoverWatch.Stop();
             if(editorFocused&&!modalOpen){Keyboard.ClearFocus();editorFocused=false;}
             expanded.IsHitTestVisible=false;compact.IsHitTestVisible=true;
-            volumeOpen=false;
+            volumeOpen=false;WakePlayer();
             quickBarExit=null;quickExpanded=false;quickReveal=0;quickVelocity=0;PaintQuickBar();LayoutExpanded();
             if(durationPopup!=null)durationPopup.IsOpen=false;
             lyricsPanel.IsHitTestVisible=false;
@@ -898,13 +901,14 @@ namespace Iris {
         void OnTick(object sender,EventArgs e) {if(!uiTesting)RefreshSearchAnalysisPermission();
             var now=DateTime.UtcNow;
             if(!preview&&!uiTesting){RefreshFullscreenVisibility();MaintainNotchWindowOrder();}
+            double previousSeconds=Math.Ceiling(countdown.Remaining);
             if(countdown.Update(now))Finish();
-            RefreshTimer();
+            else if(Math.Ceiling(countdown.Remaining)!=previousSeconds)RefreshTimer();
             RefreshIdleEyes();
-            if(mediaAvailable)RefreshMediaProgress();
+            if(IsVisible&&lyricsVisible&&mediaAvailable&&(!isOpen||!playerTimer.IsEnabled))RefreshMediaProgress();
             if(prefs.BatteryEnabled&&!uiTesting&&(DateTime.UtcNow-lastBatteryPoll).TotalSeconds>=15)RefreshBattery();
             if(++refreshTicks%4==0) {
-                clock.Text=DateTime.Now.ToString("HH:mm");
+                string time=DateTime.Now.ToString("HH:mm");if(clock.Text!=time)clock.Text=time;
                 if(musicDate!=null)UpdateMusicDate();
 
             }

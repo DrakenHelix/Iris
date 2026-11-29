@@ -38,10 +38,14 @@ try {
     $lastArtEmpty = $true
     $artAttempts = 0
     $nextArtRetry = [DateTime]::MinValue
+    $session = $null
+    $publishedUnavailable = $false
     do {
-        $session = $manager.GetCurrentSession()
         if ([IO.Directory]::Exists($CommandDirectory)) {
-            foreach ($commandFile in @([IO.Directory]::GetFiles($CommandDirectory, '*.json') | Sort-Object)) {
+            $commandFiles = [IO.Directory]::GetFiles($CommandDirectory, '*.json')
+            if ($commandFiles.Length -gt 1) { [Array]::Sort($commandFiles, [StringComparer]::Ordinal) }
+            if ($commandFiles.Length -ne 0) { $session = $manager.GetCurrentSession() }
+            foreach ($commandFile in $commandFiles) {
                 $command = $null
                 try {
                     $command = [IO.File]::ReadAllText($commandFile) | ConvertFrom-Json
@@ -62,12 +66,15 @@ try {
         if ([DateTime]::UtcNow -ge $nextPoll) {
             $nextPoll = [DateTime]::UtcNow.AddMilliseconds(250)
             try {
+                $session = $manager.GetCurrentSession()
                 if ($null -eq $session) {
-                    @{ available=$false } | ConvertTo-Json -Compress
+                    if (-not $publishedUnavailable) { @{ available=$false } | ConvertTo-Json -Compress }
+                    $publishedUnavailable = $true
                     $lastArtKey = $null
                     $lastArtEmpty = $true
                     $artAttempts = 0
                 } else {
+                    $publishedUnavailable = $false
                     $properties = Await-WinRT ($session.TryGetMediaPropertiesAsync()) $propertiesType
                     $timeline = $session.GetTimelineProperties()
                     $playback = $session.GetPlaybackInfo()
@@ -97,8 +104,8 @@ try {
                         artChanged=$artChanged; thumbnail=$art
                     } | ConvertTo-Json -Compress
                 }
-            } catch { @{ available=$false; error=$_.Exception.Message } | ConvertTo-Json -Compress }
+            } catch { $publishedUnavailable = $false; @{ available=$false; error=$_.Exception.Message } | ConvertTo-Json -Compress }
         }
-        if (-not $Once) { Start-Sleep -Milliseconds 50 }
+        if (-not $Once) { Start-Sleep -Milliseconds $(if ($null -eq $session) { 120 } else { 50 }) }
     } while (-not $Once)
 } catch { @{ available=$false; error=$_.Exception.Message } | ConvertTo-Json -Compress }

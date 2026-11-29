@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -23,7 +24,7 @@ namespace Iris {
                 RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;var app=new App();SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));window=new NotchWindow(false);
                 Assert(new WindowInteropHelper(window).Handle==IntPtr.Zero,"QA created a native window handle.");
                 if(gamingStartupOnly)window.VerifyGameResolutionDuringStartup(report);
-                else window.VerifySearchHeadless(report);
+                else {window.VerifySearchHeadless(report);window.VerifyIdlePlayer(report);window.VerifyHeadlessMedia(report);}
                 Assert(new WindowInteropHelper(window).Handle==IntPtr.Zero,"QA displayed or created a window.");
                 report.Add((gamingStartupOnly?"ALL GAMING STARTUP CHECKS PASSED.":"ALL SEARCH CHECKS PASSED.")+" No shown windows, live input, personal folders, provider actions, clipboard or installed Iris instance.");
             }catch(Exception ex){Environment.ExitCode=1;report.Add("FAILED: "+ex);}
@@ -69,6 +70,7 @@ namespace Iris {
             var large=Enumerable.Range(0,100005).Select(i=>new SearchFile{Path=Path.Combine(folder,"index-entry-"+i+".txt")});SearchCache.Write(Path.Combine(indexFolder,"large.bin"),large);Assert(SearchCache.Read(Path.Combine(indexFolder,"large.bin")).Count==100005,"The old 100,000-file truncation is still present.");
             File.WriteAllText(Path.Combine(indexFolder,"corrupt.bin"),"invalid");bool rejected=false;try{SearchCache.Read(Path.Combine(indexFolder,"corrupt.bin"));}catch(IOException){rejected=true;}Assert(rejected,"Corrupt index accepted.");
             var many=Enumerable.Range(0,50000).Select(i=>new SearchFile{Path=Path.Combine(folder,"photo "+i+".jpg")}).ToArray();var watch=Stopwatch.StartNew();var hits=SearchRanking.Match(many,"photo 123",null,40);watch.Stop();Assert(hits.Count>0,"Large filename index yielded no results.");report.Add("PASS: semantic ranking fixture, cache validation/roundtrip; 50,000 filename entries searched in "+watch.ElapsedMilliseconds+" ms (fixture benchmark, not an end-to-end latency claim).");
+            await CheckDiskIndex(indexFolder,folder,files,report);
             string[] args=Environment.GetCommandLineArgs();int fixtureAt=Array.IndexOf(args,"--search-model-fixture");
             if(fixtureAt>=0){
                 string models=args[fixtureAt+1],sample=args[fixtureAt+2];File.Copy(sample,image,true);
@@ -76,9 +78,20 @@ namespace Iris {
                 await SearchModels.Install(models,delegate{},CancellationToken.None); // Existing pinned fixture files: verifies hashes, no download.
                 using(var index=new FileSearchIndex(indexFolder,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Iris.SearchHost.exe"),()=>true,false,models)){
                     index.Configure(new[]{folder},true);await index.Refresh(CancellationToken.None);Assert(index.ImageCount==1&&index.FailedImages==6&&index.Error!="model","Broken images stopped indexing valid images.");
+                    string modelHost=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Iris.SearchHost.exe");
+                    int imageWorker=OwnSearchWorker(modelHost);
                     var actual=await index.Search("a photo of a cat",CancellationToken.None);Assert(actual.Any(h=>h.File.Path==image&&h.Visual),"Real CLIP image search failed for an unrelated filename.");
+                    int textWorker=OwnSearchWorker(modelHost);
+                    Assert(imageWorker!=0&&textWorker!=0&&imageWorker!=textWorker,"Text search retained the vision model process.");
                     int textRequests=index.TextInferenceCount;await index.Search("a photo of a cat",CancellationToken.None);Assert(index.TextInferenceCount==textRequests,"Unchanged background query reran the text model.");
                     report.Add("PASS: actual parent index → hidden Windows ML helper → filename-independent cat retrieval using the public Microsoft kitten fixture and pinned, hash-verified ONNX models. No user images or cloud inference.");
+                    if(args.Contains("--search-performance-qa")){
+                        using(var process=Process.GetProcessById(textWorker)){
+                            process.Refresh();long peak=process.PrivateMemorySize64/1048576;
+                            Assert(process.WaitForExit(37000),"Inference worker did not exit after its idle timeout.");
+                            report.Add("PASS: own model process exited after the idle timeout ("+peak+" MiB private at the end of active inference).");
+                        }
+                    }
                 }
                 using(var waiting=new FileSearchIndex(indexFolder+"-waiting",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Iris.SearchHost.exe"),()=>false,false,models)){
                     waiting.Configure(new[]{folder},true);var pending=waiting.Refresh(CancellationToken.None);
@@ -90,8 +103,68 @@ namespace Iris {
                 report.Add("PASS: blocked image analysis resumes configuration changes without running inference; removed roots stay excluded during an active scan.");
             }
         }
+        static int OwnSearchWorker(string host){
+            int pid=0;
+            foreach(var process in Process.GetProcessesByName("Iris.SearchHost"))using(process){
+                try{if(string.Equals(process.MainModule.FileName,host,StringComparison.OrdinalIgnoreCase))pid=process.Id;}
+                catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+            }
+            return pid;
+        }
+        static async Task CheckDiskIndex(string indexFolder,string folder,SearchFile[] semantic,List<string> report){
+            var token=CancellationToken.None;
+            string fallback=Path.Combine(indexFolder,"fallback");
+            var database=new SearchDatabase(fallback);database.Initialize(token,false);
+            var input=new List<SearchFile>{new SearchFile{Path=Path.Combine(folder,"Pokémon fanart.png")},new SearchFile{Path=Path.Combine(folder,"Classic Pokemon Guide.txt")},new SearchFile{Path=Path.Combine(folder,"Assassin’s save.txt")}};
+            database.Store(input,0,token);
+            var scope=FileSearchIndex.NormalizeRoots(new[]{folder});
+            Assert(database.Names("pokemon",40,scope,token).Select(hit=>hit.Score).SequenceEqual(new[]{3.0,2.0})&&database.Names("assassins",40,scope,token).Count==1,"Native SQLite fallback altered accent or substring matching.");
+            if(!Environment.GetCommandLineArgs().Contains("--search-performance-qa"))return;
+            const int total=250000;string directory=Path.Combine(indexFolder,"migration"),legacy=Path.Combine(directory,"index.bin");
+            var generated=Enumerable.Range(0,total).Select(i=>new SearchFile{Path=Path.Combine(folder,"Game archive and reference projects","DLC saves with long names "+i/200,"Captures and documentation reference "+i+".txt")});
+            SearchCache.Write(legacy,generated.Concat(semantic));
+            long legacyHeap=LegacyHeap(legacy);
+            long before=GC.GetTotalMemory(true);
+            var timer=Stopwatch.StartNew();
+            using(var index=new FileSearchIndex(directory,"unused-qa-host",()=>false,false)){
+                index.Configure(scope,false);
+                await index.Load(token);
+                long elapsed=timer.ElapsedMilliseconds;
+                long newHeap=Math.Max(0,GC.GetTotalMemory(true)-before);
+                Assert(index.Count==total+semantic.Length&&index.ImageCount==2,"Migration lost file records or image embeddings.");
+                Assert(newHeap<legacyHeap/5,"Migrated catalog retained too much managed memory.");
+                timer.Restart();var hits=index.Names("reference 249999",40);timer.Stop();
+                Assert(hits.Single().File.Path.EndsWith("249999.txt",StringComparison.Ordinal),"Rare substring query failed in large on-disk index.");
+                Assert(File.Exists(legacy),"Migration removed the previous cache.");
+                report.Add("PASS: "+index.Count+" records and existing embeddings migrated. Retained managed catalog: "+(legacyHeap/1048576.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+" MiB before, "+(newHeap/1048576.0).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+" MiB after. Migration "+elapsed+" ms; rare name query "+timer.ElapsedMilliseconds+" ms.");
+            }
+            using(var reopened=new FileSearchIndex(directory,"unused-qa-host",()=>false,false)){
+                reopened.Configure(scope,false);await reopened.Load(token);Assert(reopened.Count==total+semantic.Length&&reopened.ImageCount==2,"Reopening the converted index altered counters.");
+            }
+        }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static long LegacyHeap(string path){
+            long before=GC.GetTotalMemory(true);
+            var files=new ConcurrentDictionary<string,SearchFile>(SearchCache.Read(path).GroupBy(f=>f.Path,StringComparer.OrdinalIgnoreCase).Select(g=>new KeyValuePair<string,SearchFile>(g.Key,g.First())),StringComparer.OrdinalIgnoreCase);
+            long used=GC.GetTotalMemory(true)-before;GC.KeepAlive(files);return used;
+        }
     }
     public sealed partial class NotchWindow {
+        internal void VerifyIdlePlayer(List<string> report){
+            SetReducedMotion(false);CloseNotch(true);StepPlayer(1.0/60);
+            bool active=true;for(int i=0;i<90;i++)active=StepPlayer(1.0/60);
+            SearchQa.Assert(!active&&!playerTimer.IsEnabled,"Settled player still requests render ticks.");
+            OpenVolume();SearchQa.Assert(StepPlayer(1.0/60),"Volume animation does not request a frame after input.");
+            report.Add("PASS: settled player goes idle; volume input immediately restarts spring motion.");
+        }
+        internal void VerifyHeadlessMedia(List<string> report){
+            SwitchPage("Musik",false);Open();
+            VerifyImmediatePlaybackToggle(report);
+            VerifyMediaInteraction(report);
+            audioSnapshot=MixerFixture();SwitchPage("Mixer",false);
+            SearchQa.Assert(mixerViews.Count==audioSnapshot.Length,"Opening the mixer did not show the latest audio snapshot.");
+            report.Add("PASS: mixer builds current source rows on entry after deferring its hidden view updates.");
+        }
         internal void VerifySearchHeadless(List<string> report){
             VerifySearchRefreshStability(report);
             uiMotion.PauseAutomatic();SetReducedMotion(true);Open();SwitchPage("Suche",false);SetQuickBar(true);

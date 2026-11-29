@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -65,7 +66,11 @@ namespace Iris.SearchWorker {
         }
         internal float[] Text(string text){
             if(text.Length>512)throw new InvalidDataException("Query too long.");
-            if(textSession==null){textModel=LearningModel.LoadFromFilePath(Path.Combine(folder,"text_model.onnx"));textSession=Session(textModel,2);tokenizer=new ClipTokenizer(Path.Combine(folder,"tokenizer.json"));}
+            if(textSession==null){
+                ReleaseVision();
+                textModel=LearningModel.LoadFromFilePath(Path.Combine(folder,"text_model.onnx"));
+                textSession=Session(textModel,2);tokenizer=new ClipTokenizer(Path.Combine(folder,"tokenizer.json"));
+            }
             var ids=tokenizer.Encode(text);
             var descriptor=(TensorFeatureDescriptor)textModel.InputFeatures.First(f=>f.Name=="input_ids");
             if(descriptor.Shape.Count>1&&descriptor.Shape[1]<0)ids=ids.Take(Array.IndexOf(ids,49407L)+1).ToArray();
@@ -74,12 +79,16 @@ namespace Iris.SearchWorker {
                 var binding=new LearningModelBinding(textSession);binding.Bind("input_ids",input);
                 if(textModel.InputFeatures.Any(f=>f.Name=="attention_mask"))binding.Bind("attention_mask",mask);
                 var result=textSession.Evaluate(binding,"text");
-                return Normalize(((TensorFloat)result.Outputs["text_embeds"]).GetAsVectorView());
+                using(var output=(TensorFloat)result.Outputs["text_embeds"])return Normalize(output.GetAsVectorView());
             }
         }
         internal float[] Image(string path){
             var info=new FileInfo(path);if(!info.Exists||info.Length>64L*1024*1024)throw new InvalidDataException("Image unavailable or larger than 64 MB.");
-            if(imageSession==null){imageModel=LearningModel.LoadFromFilePath(Path.Combine(folder,"vision_model.onnx"));imageSession=Session(imageModel,1);}
+            if(imageSession==null){
+                ReleaseText();
+                imageModel=LearningModel.LoadFromFilePath(Path.Combine(folder,"vision_model.onnx"));
+                imageSession=Session(imageModel,1);
+            }
             var values=new float[3*224*224];
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
             using(var source=System.Drawing.Image.FromStream(stream,false,false)){
@@ -87,16 +96,36 @@ namespace Iris.SearchWorker {
                 try{if(source.PropertyIdList.Contains(0x112)){int orientation=source.GetPropertyItem(0x112).Value[0];var rotations=new Dictionary<int,RotateFlipType>{{2,RotateFlipType.RotateNoneFlipX},{3,RotateFlipType.Rotate180FlipNone},{4,RotateFlipType.Rotate180FlipX},{5,RotateFlipType.Rotate90FlipX},{6,RotateFlipType.Rotate90FlipNone},{7,RotateFlipType.Rotate270FlipX},{8,RotateFlipType.Rotate270FlipNone}};if(rotations.ContainsKey(orientation))source.RotateFlip(rotations[orientation]);}}catch(ArgumentException){}
                 using(var resized=new Bitmap(224,224,System.Drawing.Imaging.PixelFormat.Format24bppRgb)){
                     using(var g=Graphics.FromImage(resized)){g.Clear(Color.White);g.InterpolationMode=InterpolationMode.HighQualityBicubic;float side=Math.Min(source.Width,source.Height);g.DrawImage(source,new Rectangle(0,0,224,224),(source.Width-side)/2,(source.Height-side)/2,side,side,GraphicsUnit.Pixel);}
-                    double[] mean={.48145466,.4578275,.40821073},std={.26862954,.26130258,.27577711};
-                    for(int y=0;y<224;y++)for(int x=0;x<224;x++){var color=resized.GetPixel(x,y);int index=y*224+x;values[index]=(float)((color.R/255.0-mean[0])/std[0]);values[50176+index]=(float)((color.G/255.0-mean[1])/std[1]);values[100352+index]=(float)((color.B/255.0-mean[2])/std[2]);}
+                    var pixels=resized.LockBits(new Rectangle(0,0,224,224),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
+                    try{
+                        var row=new byte[224*3];
+                        for(int y=0;y<224;y++){
+                            Marshal.Copy(IntPtr.Add(pixels.Scan0,y*pixels.Stride),row,0,row.Length);
+                            for(int x=0;x<224;x++){
+                                int index=y*224+x,offset=x*3;
+                                values[index]=(float)((row[offset+2]/255.0-.48145466)/.26862954);
+                                values[50176+index]=(float)((row[offset+1]/255.0-.4578275)/.26130258);
+                                values[100352+index]=(float)((row[offset]/255.0-.40821073)/.27577711);
+                            }
+                        }
+                    }finally{resized.UnlockBits(pixels);}
                 }
             }
             using(var input=TensorFloat.CreateFromArray(new long[]{1,3,224,224},values)){
                 var binding=new LearningModelBinding(imageSession);binding.Bind("pixel_values",input);
-                var result=imageSession.Evaluate(binding,"image");return Normalize(((TensorFloat)result.Outputs["image_embeds"]).GetAsVectorView());
+                var result=imageSession.Evaluate(binding,"image");using(var output=(TensorFloat)result.Outputs["image_embeds"])return Normalize(output.GetAsVectorView());
             }
         }
-        public void Dispose(){if(textSession!=null)textSession.Dispose();if(imageSession!=null)imageSession.Dispose();if(textModel!=null)textModel.Dispose();if(imageModel!=null)imageModel.Dispose();}
+        void ReleaseText(){
+            if(textSession!=null){textSession.Dispose();textSession=null;}
+            if(textModel!=null){textModel.Dispose();textModel=null;}
+            tokenizer=null;
+        }
+        void ReleaseVision(){
+            if(imageSession!=null){imageSession.Dispose();imageSession=null;}
+            if(imageModel!=null){imageModel.Dispose();imageModel=null;}
+        }
+        public void Dispose(){ReleaseText();ReleaseVision();}
     }
 
     internal sealed class ClipTokenizer {
