@@ -115,10 +115,13 @@ namespace Iris {
                 watchers.Clear();changes.Clear();
                 foreach(string folder in folders)try{
                     var w=new FileSystemWatcher(folder){IncludeSubdirectories=true,NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size};
-                    w.Created+=delegate(object sender,FileSystemEventArgs e){QueuePath(e.FullPath,true);};
-                    w.Changed+=delegate(object sender,FileSystemEventArgs e){QueuePath(e.FullPath,false);};
-                    w.Deleted+=delegate(object sender,FileSystemEventArgs e){QueuePath(e.FullPath,false);};
-                    w.Renamed+=delegate(object sender,RenamedEventArgs e){QueuePath(e.OldFullPath,false);QueuePath(e.FullPath,true);};
+                    w.Created+=delegate(object sender,FileSystemEventArgs e){QueueWatchedName(folder,e.Name,true);};
+                    w.Changed+=delegate(object sender,FileSystemEventArgs e){QueueWatchedName(folder,e.Name,false);};
+                    w.Deleted+=delegate(object sender,FileSystemEventArgs e){QueueWatchedName(folder,e.Name,false);};
+                    w.Renamed+=delegate(object sender,RenamedEventArgs e){
+                        QueueWatchedName(folder,e.OldName,false);
+                        QueueWatchedName(folder,e.Name,true);
+                    };
                     w.Error+=delegate{Schedule(true);};watchers.Add(w);w.EnableRaisingEvents=true;
                 }catch(IOException){Skipped++;}catch(ArgumentException){Skipped++;}catch(UnauthorizedAccessException){Skipped++;}
                 Schedule(true,true);
@@ -130,8 +133,12 @@ namespace Iris {
 
         internal bool Allowed(string path){return folders.Any(root=>path.StartsWith(root,StringComparison.OrdinalIgnoreCase));}
         bool OwnPath(string path){return path.Equals(directory,StringComparison.OrdinalIgnoreCase)||path.StartsWith(directory+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);}
-        void QueuePath(string path,bool scanTree){
-            if(disposed||!Allowed(path)||OwnPath(path))return;
+        void QueueWatchedName(string root,string name,bool scanTree){
+            if(disposed||string.IsNullOrEmpty(name))return;
+            // The root already ends in a separator. FullPath/OldFullPath can
+            // throw on the watcher callback before the worker can skip a path.
+            string path=root+name;
+            if(!Allowed(path)||OwnPath(path))return;
             if(changes.Count<8192){if(scanTree)changes[path]=1;else changes.TryAdd(path,0);}
             else Interlocked.Exchange(ref needFullScan,1);
             Schedule(false);

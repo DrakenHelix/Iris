@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -57,6 +58,7 @@ namespace Iris {
                 string newFile=Path.Combine(folder,"Watcher-created.txt");File.WriteAllText(newFile,"fixture");for(int i=0;i<100&&watched.Names("Watcher-created",5).Count==0;i++)await Task.Delay(50);
                 Assert(watched.Names("Watcher-created",5).Count==1&&watched.FullScanCount==scans,"A file change triggered a full rescan or was missed.");
                 File.Delete(newFile);for(int i=0;i<100&&watched.Names("Watcher-created",5).Count!=0;i++)await Task.Delay(50);Assert(watched.Names("Watcher-created",5).Count==0,"Watcher deletion remained in search.");
+                await VerifyLongRename(watched,folder,scans,report);
             }
             report.Add("PASS: real fixture-only filesystem notifications update creation/deletion without rescanning all drives; own search-cache directory excluded.");
             var v=new float[512];v[0]=1;var different=new float[512];different[1]=1;
@@ -103,6 +105,36 @@ namespace Iris {
                 report.Add("PASS: blocked image analysis resumes configuration changes without running inference; removed roots stay excluded during an active scan.");
             }
         }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern bool MoveFile(string from,string to);
+
+        static async Task VerifyLongRename(FileSearchIndex index,string folder,int scans,List<string> report){
+            string shortName="Watcher-before-rename.txt", restoredName="Watcher-after-rename.txt";
+            string longName="Watcher-long-"+new string('x',Math.Max(30,270-folder.Length))+".txt";
+            string initial=Path.Combine(folder,shortName),restored=Path.Combine(folder,restoredName);
+            string longPath=folder+Path.DirectorySeparatorChar+longName;
+            Assert(longPath.Length>260&&longName.Length<255,"Invalid long rename fixture.");
+            var notification=new RenamedEventArgs(WatcherChangeTypes.Renamed,folder,restoredName,longName);
+            bool legacyFailure=false;
+            try{GC.KeepAlive(notification.OldFullPath);}catch(PathTooLongException){legacyFailure=true;}
+            Assert(legacyFailure,"The fixture did not reproduce the legacy watcher exception.");
+
+            File.WriteAllText(initial,"rename fixture");
+            for(int i=0;i<100&&index.Names(shortName,5).Count==0;i++)await Task.Delay(50);
+            Assert(index.Names(shortName,5).Count==1,"Watcher missed the initial rename fixture.");
+            const string extended=@"\\?\";
+            Assert(MoveFile(extended+initial,extended+longPath),"Long rename failed: "+Marshal.GetLastWin32Error());
+            for(int i=0;i<100&&index.Names(shortName,5).Count!=0;i++)await Task.Delay(50);
+            Assert(index.Names(shortName,5).Count==0,"Watcher retained the old short name after a long rename.");
+            Assert(MoveFile(extended+longPath,extended+restored),"Return rename failed: "+Marshal.GetLastWin32Error());
+            for(int i=0;i<100&&index.Names(restoredName,5).Count==0;i++)await Task.Delay(50);
+            var hits=index.Names(restoredName,5);
+            Assert(hits.Count==1&&hits[0].File.Path==restored&&index.FullScanCount==scans,
+                "Watcher missed the new short name or rescanned the entire root.");
+            report.Add("PASS: reproduced the legacy long-path exception and handled actual Windows renames to and from the long path without a full scan.");
+        }
+
         static int OwnSearchWorker(string host){
             int pid=0;
             foreach(var process in Process.GetProcessesByName("Iris.SearchHost"))using(process){
